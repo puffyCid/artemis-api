@@ -1,11 +1,10 @@
-import { Accessor, glob, PlatformType, readTextFile } from "../../../mod";
+import { Accessor, PlatformType, readTextFile } from "../../../mod";
 import { AnyDeskProfile, Config, TraceEntry } from "../../../types/applications/anydesk";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
 import { FileError } from "../../filesystem/errors";
 import { DirectoryTree } from "../../filesystem/tree";
 import { detectPlatform } from "../../system/systeminfo";
-import { ApplicationError } from "../errors";
 import { readConfig } from "./conf";
 import { readTrace } from "./trace";
 
@@ -17,6 +16,7 @@ export class AnyDesk {
     private protocol: AccessorProtocol = AccessorProtocol.Host;
     private accessor = new Accessor();
     private source: SourceHandle | FileError;
+    private platform: PlatformType = PlatformType.Windows;
 
     /**
      * Construct a `AnyDesk` object that can be used to parse AnyDesk data
@@ -65,70 +65,27 @@ export class AnyDesk {
 
     /**
      * Function to parse AnyDesk trace files. By default parses trace files at AnyDesk default paths
-     * @param is_alt If you have provided an optional alternative directory containing the AnyDesk files. Set this to true
      * @returns Array of `TraceEntry`
      */
-    public traceFiles(is_alt = false): TraceEntry[] {
-        let system = "/var/log/*.trace";
-
-        let separator = "/";
+    public traceFiles(): TraceEntry[] {
+        const patterns: string[] = [];
         if (this.platform === PlatformType.Windows) {
-            separator = "\\";
-            system = "TODO";
+            patterns.push("Users\\*\\AppData\\Roaming\\AnyDesk\\*.trace");
+            patterns.push("ProgramData\\AnyDesk\\*.trace");
+        } else if (this.platform === PlatformType.Darwin) {
+            patterns.push("Users/*/.anydesk/*.trace");
+            patterns.push("var/log/*.trace");
+        } else {
+            patterns.push("home/*/.anydesk/*.trace");
+            patterns.push("var/log/*.trace");
         }
 
-        let hits: TraceEntry[] = [];
-        // If alternative directory was provided then parse all trace files
-        if (is_alt && this.paths[ 0 ] !== undefined) {
-            const entries = glob(`${this.paths[ 0 ].user_path}${separator}*.trace`);
-            if (entries instanceof FileError) {
-                console.error(entries);
-                return hits;
-            }
-            for (const entry of entries) {
-                if (!entry.is_file) {
-                    continue;
-                }
-                const values = readTrace(entry.full_path, this.paths[ 0 ]);
-                hits = hits.concat(values);
-            }
-            return hits;
+        const results: TraceEntry[] = [];
+        for (const profile of this.profiles) {
+            readTrace(profile, results, patterns);
         }
 
-        // Try parsing trace files at default paths
-        for (const entry of this.paths) {
-            const path = `${entry.user_path}${separator}*.trace`;
-            const entries = glob(path);
-            if (entries instanceof FileError) {
-                console.error(entries);
-                continue;
-            }
-            for (const trace_file of entries) {
-                if (!trace_file.is_file) {
-                    continue;
-                }
-                const values = readTrace(trace_file.full_path, entry);
-                hits = hits.concat(values);
-            }
-        }
-        // Get system trace file(s)
-        if (this.paths[ 0 ] !== undefined) {
-            const entries = glob(system);
-            if (entries instanceof FileError) {
-                console.error(entries);
-                return hits;
-            }
-            for (const entry of entries) {
-                if (!entry.is_file) {
-                    continue;
-                }
-                const values = readTrace(entry.full_path, this.paths[ 0 ]);
-                hits = hits.concat(values);
-            }
-        }
-
-        return hits;
-
+        return results;
     }
 
     /**
@@ -136,79 +93,30 @@ export class AnyDesk {
      * @param is_alt If you have provided an optional alternative directory containing the AnyDesk files. Set this to true
      * @returns Array of `Config`
      */
-    public configs(is_alt = false): Config[] {
-        const hits: Config[] = [];
-
-        let separator = "/";
+    public configs(): Config[] {
+        const patterns: string[] = [];
         if (this.platform === PlatformType.Windows) {
-            separator = "\\";
+            patterns.push("Users\\*\\AppData\\Roaming\\AnyDesk\\*.conf");
+            patterns.push("ProgramData\\AnyDesk\\*.conf");
+        } else if (this.platform === PlatformType.Darwin) {
+            patterns.push("Users/*/.anydesk/*.conf");
+            patterns.push("etc/anydesk/*.conf");
+        } else {
+            patterns.push("home/*/.anydesk/*.conf");
+            patterns.push("etc/anydesk/*.conf");
         }
 
-        // If alternative directory was provided then parse all trace files
-        if (is_alt && this.paths[ 0 ] !== undefined) {
-            const entries = glob(`${this.paths[ 0 ].user_path}${separator}*.conf`);
-            if (entries instanceof FileError) {
-                console.error(entries);
-                return hits;
-            }
-            for (const entry of entries) {
-                if (!entry.is_file) {
-                    continue;
-                }
-                const values = readConfig(entry.full_path, this.paths[ 0 ]);
-                if (values instanceof ApplicationError) {
-                    continue;
-                }
-                hits.push(values);
-            }
-            return hits;
+        const results: Config[] = [];
+        for (const profile of this.profiles) {
+            readConfig(profile, results, patterns);
         }
 
-        // Try parsing conf files at default paths
-        for (const entry of this.paths) {
-            const path = `${entry.user_path}${separator}*.conf`;
-            const entries = glob(path);
-            if (entries instanceof FileError) {
-                console.error(entries);
-                continue;
-            }
-            for (const trace_file of entries) {
-                if (!trace_file.is_file) {
-                    continue;
-                }
-                const values = readConfig(trace_file.full_path, entry);
-                if (values instanceof ApplicationError) {
-                    continue;
-                }
-                hits.push(values);
-            }
-        }
-        // Get system conf file(s)
-        if (this.paths[ 0 ] !== undefined && this.platform === PlatformType.Linux) {
-            const system = "/etc/anydesk/*.conf";
-            const entries = glob(system);
-            if (entries instanceof FileError) {
-                console.error(entries);
-                return hits;
-            }
-            for (const entry of entries) {
-                if (!entry.is_file) {
-                    continue;
-                }
-                // Get user config
-                const values = readConfig(entry.full_path, this.paths[ 0 ]);
-                if (values instanceof ApplicationError) {
-                    continue;
-                }
-                hits.push(values);
-            }
-        }
-
-        return hits;
+        return results;
     }
 
     private profilePath(): string {
-        switch (detectPlatform()) {
+        this.platform = detectPlatform();
+        switch (this.platform) {
             case PlatformType.Linux: return "/home/*/.anydesk";
             case PlatformType.Windows: return `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\AnyDesk`;
             case PlatformType.Darwin: return "/Users/*/.anydesk";
