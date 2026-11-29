@@ -1,3 +1,5 @@
+import { Sqlite } from "../../src/applications/sqlite";
+import { DirectoryTree } from "../../src/filesystem/tree";
 import { Url } from "../http/unfold";
 import { LevelDbEntry } from "./level";
 
@@ -356,9 +358,10 @@ export interface ChromiumDips {
 }
 
 export interface ChromiumProfiles {
-  full_path: string;
+  tree: DirectoryTree;
   version: string;
   browser: BrowserType;
+  database: Map<string, Sqlite | null>;
 }
 
 export enum BrowserType {

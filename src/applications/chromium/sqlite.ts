@@ -1,12 +1,14 @@
 import { ChromiumProfiles, ChromiumHistory, ChromiumDownloads, ChromiumCookies, ChromiumAutofill, ChromiumLogins, ChromiumDips, ChromiumCookieType, BrowserType, ChromiumFavicons, ChromiumShortcuts, ShortcutType } from "../../../types/applications/chromium";
+import { AccessorProtocol, FileEntry } from "../../../types/filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
 import { glob } from "../../filesystem/files";
+import { isFileEntry } from "../../filesystem/tree";
 import { PlatformType } from "../../system/systeminfo";
 import { unixEpochToISO, webkitToIso } from "../../time/conversion";
 import { Unfold } from "../../unfold/client";
 import { UnfoldError } from "../../unfold/error";
 import { ApplicationError } from "../errors";
-import { querySqlite } from "../sqlite";
+import { querySqlite, Sqlite } from "../sqlite";
 
 /**
  * Get Chromium history for users
@@ -574,33 +576,30 @@ export function chromiumLogins(paths: ChromiumProfiles[], platform: PlatformType
  * @param query SQL query to run
  * @returns Array of `ChromiumDips`
  */
-export function chromiumDips(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumDips[] {
+export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumDips[] {
     const hits: ChromiumDips[] = [];
 
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/DIPS`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\DIPS`;
-        }
-
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/DIPS");
+        if (matches instanceof FileError) {
             continue;
         }
 
-        for (const entry_path of glob_paths) {
-            const data = querySqlite(entry_path.full_path, query);
-            if (data instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${data}`);
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
+
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
+            }
+
             // Loop through logins rows
-            for (const entry of data) {
+            for (const entry of data.rows) {
                 const dips_entry: ChromiumDips = {
                     site: entry[ "site" ] as string,
-                    evidence: entry_path.full_path,
+                    evidence: data.evidence,
                     first_bounce: webkitToIso(
                         typeof entry[ "first_bounce_time" ] === "undefined" ||
                             entry[ "first_bounce_time" ] === null
@@ -652,7 +651,7 @@ export function chromiumDips(paths: ChromiumProfiles[], platform: PlatformType, 
                             : entry[ "last_user_interaction_time" ] as bigint),
                     last_web_authn_assertion: webkitToIso(
                         entry[ "last_web_authn_assertion_time" ] === null ? 0n : entry[ "last_web_authn_assertion_time" ] as bigint),
-                    version: path.version,
+                    version: profile.version,
                     message: entry[ "site" ] as string,
                     datetime: webkitToIso(
                         typeof entry[ "first_site_storage_time" ] === "undefined" ||
@@ -661,14 +660,41 @@ export function chromiumDips(paths: ChromiumProfiles[], platform: PlatformType, 
                             : entry[ "first_site_storage_time" ] as bigint),
                     timestamp_desc: "First Interaction",
                     artifact: "Browser DIPS",
-                    data_type: `applications:${path.browser.toLowerCase()}:dips:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:dips:entry`,
+                    browser: profile.browser,
                 };
                 hits.push(dips_entry);
             }
         }
     }
     return hits;
+}
+
+function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol: AccessorProtocol): { evidence: string; rows: Record<string, unknown>[]; } | ApplicationError {
+    const evidence = file.meta.display_path;
+
+    if (protocol === AccessorProtocol.Host) {
+        const rows = querySqlite(file.meta.full_path, sql);
+        return rows instanceof ApplicationError ? rows : { evidence, rows };
+    }
+
+    let db = profile.database.get(file.meta.filename);
+    if (db === undefined) {
+        const opened = Sqlite.fromHandle(file.handle);
+        if (opened instanceof ApplicationError) {
+            console.warn(`Could not open ${name} from ${evidence}: ${opened}`);
+        }
+
+        db = opened instanceof ApplicationError ? null : opened;
+        profile.database.set(file.meta.filename, db);
+    }
+
+    if (db === null) {
+        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${name}`);
+    }
+
+    const rows = db.query(sql);
+    return rows instanceof ApplicationError ? rows : { evidence, rows };
 }
 
 /**

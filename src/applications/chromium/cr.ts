@@ -1,10 +1,13 @@
 import { BrowserType, ChromiumAutofill, ChromiumBookmarks, ChromiumCache, ChromiumCookies, ChromiumDips, ChromiumDownloads, ChromiumFavicons, ChromiumHistory, ChromiumLocalStorage, ChromiumLogins, ChromiumProfiles, ChromiumSession, ChromiumShortcuts, Extension, Preferences } from "../../../types/applications/chromium";
-import { getEnvValue } from "../../environment/env";
+import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
+import { getSystemDrive } from "../../environment/env";
+import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { glob, readTextFile } from "../../filesystem/files";
+import { readTextFile } from "../../filesystem/files";
+import { DirectoryTree } from "../../filesystem/tree";
 import { SystemError } from "../../system/error";
 import { Output, OutputManager } from "../../system/output";
-import { PlatformType } from "../../system/systeminfo";
+import { detectPlatform, PlatformType } from "../../system/systeminfo";
 import { ApplicationError, ErrorName } from "../errors";
 import { chromiumCache } from "./cache";
 import { chromiumBookmarks, chromiumExtensions } from "./json";
@@ -18,68 +21,60 @@ import { chromiumAutofill, chromiumCookies, chromiumDips, chromiumDownloads, chr
  * Since many browsers are based on Chromium we can extend this class and reuse most of the parsers
  */
 export class Chromium {
-    protected paths: ChromiumProfiles[] = [];
-    protected platform: PlatformType;
-    protected unfold: boolean;
-    protected browser: BrowserType;
+    private profiles: ChromiumProfiles[] = [];
+    private protocol: AccessorProtocol = AccessorProtocol.Host;
+    private accessor = new Accessor();
+    private source: SourceHandle | FileError;
+    private browser: BrowserType = BrowserType.CHROMIUM;
+    private unfold: boolean;
 
     /**
      * Construct a `Chromium` object that can be used to parse browser data
-     * @param platform OS `PlatformType`
-     * @param unfold Attempt to parse URLs. Default is `false`
-     * @param alt_path Optional alternative path to directory contain Chromium data
+     * @param [unfold=false] Enable Unfold URL parsing
+     * @param [protocol=AccessorProtocol.Host]  `AccessorProtocol` instance to use. Default is `AccessorProtocol.Host`
+     * @param [source_path="host:"] Path to source of the `FireFox` data. Default is `host:` which represents a live system
+     * @param [browser=BrowserType.CHROMIUM] Chromium `BrowserType`
+     * @param alt_path Optional alternative base directory to the `FireFox` data
      * @returns `Chromium` instance class
      */
-    constructor(platform: PlatformType, unfold = false, browser = BrowserType.CHROMIUM, alt_path?: string) {
-        this.platform = platform;
+    constructor (unfold = false, protocol = AccessorProtocol.Host, source_path = "host:", browser = BrowserType.CHROMIUM, alt_path?: string) {
         this.unfold = unfold;
+        this.protocol = protocol;
         this.browser = browser;
+        const patterns = alt_path !== undefined ? [ alt_path ] : this.profilePath();
 
-        let browser_error = new ApplicationError("CHROMIUM", "").name;
-        switch (this.browser) {
-            case BrowserType.CHROME: {
-                browser_error = new ApplicationError("CHROME", "").name;
-                break;
-            }
-            case BrowserType.EDGE: {
-                browser_error = new ApplicationError("EDGE", "").name;
-                break;
-            }
-            case BrowserType.CHROMIUM: {
-                browser_error = new ApplicationError("CHROMIUM", "").name;
-                break;
-            }
-            case BrowserType.COMET: {
-                browser_error = new ApplicationError("COMET", "").name;
-                break;
-            }
-            case BrowserType.BRAVE: {
-                browser_error = new ApplicationError("BRAVE", "").name;
-                break;
-            }
-            default: {
-                break;
-            }
+        this.source = this.accessor.openSource(source_path, this.protocol);
+        if (this.source instanceof FileError) {
+            return;
         }
 
-        if (alt_path === undefined) {
-            const results = this.profiles(platform, browser_error);
-            if (results instanceof ApplicationError) {
+        for (const pattern of patterns) {
+            const matches = this.accessor.sourceGlobfs(this.source, pattern);
+            if (matches instanceof FileError) {
                 return;
             }
-            this.paths = results;
-            return;
-        }
-        const browser_version = this.version(this.platform, alt_path, browser_error);
-        if (browser_version instanceof ApplicationError) {
-            return;
-        }
 
-        this.paths = [{
-            full_path: alt_path,
-            version: browser_version,
-            browser: this.browser,
-        }];
+            for (const entry of matches) {
+                // We want the base directory for Chromium artifacts
+                if (entry.meta.kind !== EntryKind.Directory) {
+                    continue;
+                }
+
+                const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
+                if (tree instanceof FileError) {
+                    continue;
+                }
+
+                const profile: ChromiumProfiles = {
+                    tree,
+                    database: new Map(),
+                    version: this.version(tree),
+                    browser: this.browser,
+                };
+
+                this.profiles.push(profile);
+            }
+        }
     }
 
     /**
@@ -277,7 +272,7 @@ export class Chromium {
                 break;
             }
             if (!this.unfold) {
-                entries.forEach(x => delete x["unfold"]);
+                entries.forEach(x => delete x[ "unfold" ]);
             }
             const status = manager.write_artifact(entries, `retrospect_${this.browser}_history`);
             if (status instanceof SystemError) {
@@ -419,60 +414,50 @@ export class Chromium {
         }
     }
 
-    /**
-     * Get base path for all browser data
-     * @param platform OS `PlatformType`
-     * @returns Array of `ChromiumProfiles` or `ApplicationError`
-     */
-    private profiles(platform: PlatformType, browser: ErrorName): ChromiumProfiles[] | ApplicationError {
-        const browser_path = this.browser_path(platform, this.browser, browser);
-        if (browser_path instanceof ApplicationError) {
-            return browser_path;
-        }
-        const browser_paths = glob(browser_path);
-        if (browser_paths instanceof FileError) {
-            return new ApplicationError(
-                `${browser}`,
-                `failed to glob ${platform} paths: ${browser_paths}`,
-            );
-        }
-
-        const browser_profiles: ChromiumProfiles[] = [];
-        for (const entry of browser_paths) {
-            if (!entry.is_directory) {
-                continue;
+    private profilePath(): string[] {
+        let browser_error;
+        switch (this.browser) {
+            case BrowserType.BRAVE: {
+                browser_error = new ApplicationError(`BRAVE`, "").name;
+                break;
             }
-            const browser_version = this.version(this.platform, entry.full_path, browser);
-            if (browser_version instanceof ApplicationError) {
-                continue;
+            case BrowserType.CHROME: {
+                browser_error = new ApplicationError(`CHROME`, "").name;
+                break;
             }
-
-            const profile: ChromiumProfiles = {
-                full_path: entry.full_path,
-                version: browser_version,
-                browser: this.browser,
-            };
-
-            browser_profiles.push(profile);
+            case BrowserType.COMET: {
+                browser_error = new ApplicationError(`COMET`, "").name;
+                break;
+            }
+            case BrowserType.EDGE: {
+                browser_error = new ApplicationError(`EDGE`, "").name;
+                break;
+            }
+            default: {
+                browser_error = new ApplicationError(`CHROMIUM`, "").name;
+                break;
+            }
         }
-        return browser_profiles;
+
+        return this.browser_path(browser_error);
+
     }
 
     /**
      * Function to determine browser version
-     * @param platform OS `PlatformType`
-     * @param path Path to base browser user profile
-     * @returns Version number  or `ApplicationError`
+     * @param tree `DirectoryTree` object
+     * @returns Version number
      */
-    private version(platform: PlatformType, path: string, browser: ErrorName): string | ApplicationError {
-        let version_path = `${path}/Last Version`;
-        if (platform === PlatformType.Windows) {
-            version_path = `${path}\\Last Version`;
+    private version(tree: DirectoryTree): string {
+        const file = tree.file("Last Version");
+        if (file instanceof FileError) {
+            return "Unknown Version";
         }
+
         // Version is just a single line
-        const text_data = readTextFile(version_path);
+        const text_data = readTextFile(file.handle);
         if (text_data instanceof FileError) {
-            return new ApplicationError(`${browser}`, `could not read ${version_path}: ${text_data}`);
+            return "Unknown Version";
         }
 
         return text_data;
@@ -485,60 +470,62 @@ export class Chromium {
      * @param browser_error `BrowserType` ErrorName
      * @returns Glob to base directory for all users associated with the browser  or `ApplicationError`
      */
-    private browser_path(platform: PlatformType, browser_type: BrowserType, browser_error: ErrorName): string | ApplicationError {
+    private browser_path(browser_error: ErrorName): string[] {
+        const platform = detectPlatform();
+
         if (platform === PlatformType.Darwin) {
-            if (browser_type === BrowserType.CHROME) {
-                return "/Users/*/Library/Application Support/Google/Chrome";
-            } else if (browser_type === BrowserType.EDGE) {
-                return "/Users/*/Library/Application Support/Microsoft Edge";
-            } else if (browser_type === BrowserType.CHROMIUM) {
-                return "/Users/*/Library/Application Support/Chromium";
-            } else if (browser_type === BrowserType.COMET) {
-                return "/Users/*/Library/Application Support/Perplexity/Comet";
-            } else if (browser_type === BrowserType.BRAVE) {
-                return "/Users/*/Library/Application Support/BraveSoftware/Brave-Browser";
+            if (this.browser === BrowserType.CHROME) {
+                return [ "/Users/*/Library/Application Support/Google/Chrome" ];
+            } else if (this.browser === BrowserType.EDGE) {
+                return [ "/Users/*/Library/Application Support/Microsoft Edge" ];
+            } else if (this.browser === BrowserType.CHROMIUM) {
+                return [ "/Users/*/Library/Application Support/Chromium" ];
+            } else if (this.browser === BrowserType.COMET) {
+                return [ "/Users/*/Library/Application Support/Perplexity/Comet" ];
+            } else if (this.browser === BrowserType.BRAVE) {
+                return [ "/Users/*/Library/Application Support/BraveSoftware/Brave-Browser" ];
             }
 
-            return new ApplicationError(`${browser_error}`, `Unsupported macOS browser! ${browser_type}`);
+            console.warn(`'${browser_error}': 'Unsupported macOS browser! '${this.browser}'`);
+            return [];
         }
 
         if (platform === PlatformType.Linux) {
-            if (browser_type === BrowserType.CHROME) {
-                return "/home/*/.config/Google/Chrome";
-            } else if (browser_type === BrowserType.EDGE) {
-                return "/home/*/.config/Microsoft Edge";
-            } else if (browser_type === BrowserType.CHROMIUM) {
-                return "/home/*/.config/chromium/";
-            } else if (browser_type === BrowserType.COMET) {
-                return "/home/*/.config/Perplexity/Comet";
-            } else if (browser_type === BrowserType.BRAVE) {
-                return "/home/*/.config/BraveSoftware/Brave-Browser";
+            if (this.browser === BrowserType.CHROME) {
+                return [ "/home/*/.config/Google/Chrome" ];
+            } else if (this.browser === BrowserType.EDGE) {
+                return [ "/home/*/.config/Microsoft Edge" ];
+            } else if (this.browser === BrowserType.CHROMIUM) {
+                return [ "/home/*/.config/chromium/" ];
+            } else if (this.browser === BrowserType.COMET) {
+                return [ "/home/*/.config/Perplexity/Comet" ];
+            } else if (this.browser === BrowserType.BRAVE) {
+                return [ "/home/*/.config/BraveSoftware/Brave-Browser" ];
             }
 
-            return new ApplicationError(`${browser_error}`, `Unsupported Linux browser! ${browser_type}`);
+            console.warn(`'${browser_error}': 'Unsupported Linux browser! '${this.browser}'`);
+            return [];
         }
 
         if (platform === PlatformType.Windows) {
-            let drive = getEnvValue("SystemDrive");
-            if (drive === "") {
-                drive = "C:";
-            }
-            if (browser_type === BrowserType.CHROME) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data`;
-            } else if (browser_type === BrowserType.EDGE) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data`;
-            } else if (browser_type === BrowserType.CHROMIUM) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Chromium\\User Data`;
-            } else if (browser_type === BrowserType.COMET) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Perplexity\\Comet\\User Data`;
-            } else if (browser_type === BrowserType.BRAVE) {
-                return `${drive}\\Users\\*\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data`;
+            const drive = getSystemDrive();
+            if (this.browser === BrowserType.CHROME) {
+                return [ `${drive}\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data` ];
+            } else if (this.browser === BrowserType.EDGE) {
+                return [ `${drive}\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data` ];
+            } else if (this.browser === BrowserType.CHROMIUM) {
+                return [ `${drive}\\Users\\*\\AppData\\Local\\Chromium\\User Data` ];
+            } else if (this.browser === BrowserType.COMET) {
+                return [ `${drive}\\Users\\*\\AppData\\Local\\Perplexity\\Comet\\User Data` ];
+            } else if (this.browser === BrowserType.BRAVE) {
+                return [ `${drive}\\Users\\*\\AppData\\Local\\BraveSoftware\\Brave - Browser\\User Data` ];
             }
 
-            return new ApplicationError(`${browser_error}`, `Unsupported Windows browser! ${browser_type}`);
+            console.warn(`'${browser_error}': 'Unsupported Windows browser! '${this.browser}'`);
+            return [];
         }
 
-        return new ApplicationError(`${browser_error}`, `Unsupported ${platform} browser! ${browser_type}`);
-
+        console.warn(`'${browser_error}': Unsupported ${platform} browser! ${this.browser}`);
+        return [];
     }
-}
+};

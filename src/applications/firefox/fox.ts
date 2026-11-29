@@ -19,20 +19,20 @@ export class FireFox {
     private protocol: AccessorProtocol = AccessorProtocol.Host;
     private accessor = new Accessor();
     private source: SourceHandle | FileError;
-    private platform = PlatformType.Linux;
     private unfold: boolean;
 
     /**
      * Construct a `FireFox` object that can be used to parse browser data
-     * @param platform OS `PlatformType`
-     * @param unfold Attempt to parse URLs. Default is `false`
-     * @param alt_path Optional alternative path to directory contain FireFox data
+     * @param [unfold=false] Enable Unfold URL parsing
+     * @param [protocol=AccessorProtocol.Host]  `AccessorProtocol` instance to use. Default is `AccessorProtocol.Host`
+     * @param [source_path="host:"] Path to source of the `FireFox` data. Default is `host:` which represents a live system
+     * @param alt_path Optional alternative base directory to the `FireFox` data
      * @returns `FireFox` instance class
      */
     constructor (unfold = false, protocol = AccessorProtocol.Host, source_path = "host:", alt_path?: string) {
         this.unfold = unfold;
         this.protocol = protocol;
-        const patterns = [ alt_path ].at(0) ?? this.profilePath();
+        const patterns = alt_path !== undefined ? [ alt_path ] : this.profilePath();
 
         this.source = this.accessor.openSource(source_path, this.protocol);
         if (this.source instanceof FileError) {
@@ -362,8 +362,7 @@ export class FireFox {
      * @returns Array of paths associated with FireFox paths
      */
     private profilePath(): string[] {
-        this.platform = detectPlatform();
-        switch (this.platform) {
+        switch (detectPlatform()) {
             case PlatformType.Windows: return [ `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\` ];
             case PlatformType.Darwin: return [ `/Users/*/Library/Application Support/Firefox/Profiles/*/` ];
             case PlatformType.Linux: return [ `/home/*/.mozilla/firefox/*/`, `/home/*/.config/mozilla/firefox/*/`, `/home/*/snap/firefox/common/.mozilla/firefox/*/`, `/home/*/snap/firefox/common/.config/mozilla/firefox/*/` ];
