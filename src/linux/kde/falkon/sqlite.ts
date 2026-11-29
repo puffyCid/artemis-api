@@ -110,7 +110,7 @@ export function falkonCookie(sql: string, protocol: AccessorProtocol, profiles: 
  * @param profile `FalkonProfile` object
  * @param name Target database file to query
  * @param sql SQL query to execute
- * @returns DB rows and source database evidence
+ * @returns DB rows and source database evidence or `ApplicationError`
  */
 function query(profile: FalkonProfile, name: string, sql: string, protocol: AccessorProtocol): { evidence: string; rows: Record<string, unknown>[]; } | ApplicationError {
     const file = profile.tree.file(name);

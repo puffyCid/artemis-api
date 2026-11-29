@@ -1,12 +1,13 @@
 import { FirefoxAddons, FirefoxBookmark, FirefoxCookies, FirefoxDownloads, FirefoxFavicons, FirefoxFormHistory, FirefoxHistory, FirefoxPermissions, FirefoxProfiles, FirefoxSession, FirefoxStorage } from "../../../types/applications/firefox";
-import { GlobInfo } from "../../../types/filesystem/globs";
-import { getEnvValue } from "../../environment/env";
+import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
+import { getSystemDrive } from "../../environment/env";
+import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { glob, readTextFile } from "../../filesystem/files";
+import { readTextFile } from "../../filesystem/files";
+import { DirectoryTree, isFileEntry } from "../../filesystem/tree";
 import { SystemError } from "../../system/error";
 import { Output, OutputManager } from "../../system/output";
-import { PlatformType } from "../../system/systeminfo";
-import { ApplicationError } from "../errors";
+import { detectPlatform, PlatformType } from "../../system/systeminfo";
 import { firefoxAddons, firefoxBookmark, firefoxSessions } from "./json";
 import { firefoxCookies, firefoxDownloads, firefoxFavicons, firefoxFormhistory, firefoxHistory, firefoxPermissions, firefoxStorage } from "./sqlite";
 
@@ -14,8 +15,11 @@ import { firefoxCookies, firefoxDownloads, firefoxFavicons, firefoxFormhistory, 
  * Class to extract Firefox information
  */
 export class FireFox {
-    private paths: FirefoxProfiles[] = [];
-    private platform: PlatformType;
+    private profiles: FirefoxProfiles[] = [];
+    private protocol: AccessorProtocol = AccessorProtocol.Host;
+    private accessor = new Accessor();
+    private source: SourceHandle | FileError;
+    private platform = PlatformType.Linux;
     private unfold: boolean;
 
     /**
@@ -25,26 +29,42 @@ export class FireFox {
      * @param alt_path Optional alternative path to directory contain FireFox data
      * @returns `FireFox` instance class
      */
-    constructor(platform: PlatformType, unfold = false, alt_path?: string) {
-        this.platform = platform;
+    constructor (unfold = false, protocol = AccessorProtocol.Host, source_path = "host:", alt_path?: string) {
         this.unfold = unfold;
-        if (alt_path === undefined) {
-            const results = this.profiles(platform);
-            if (results instanceof ApplicationError) {
-                return;
-            }
-            this.paths = results;
-            return;
-        }
-        const fox_version = this.version(this.platform, alt_path);
-        if (fox_version instanceof ApplicationError) {
+        this.protocol = protocol;
+        const patterns = [ alt_path ].at(0) ?? this.profilePath();
+
+        this.source = this.accessor.openSource(source_path, this.protocol);
+        if (this.source instanceof FileError) {
             return;
         }
 
-        this.paths = [{
-            full_path: alt_path,
-            version: fox_version
-        }];
+        for (const pattern of patterns) {
+            const matches = this.accessor.sourceGlobfs(this.source, pattern);
+            if (matches instanceof FileError) {
+                return;
+            }
+
+            for (const entry of matches) {
+                // We want the base directory for FireFox artifacts
+                if (entry.meta.kind !== EntryKind.Directory) {
+                    continue;
+                }
+
+                const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
+                if (tree instanceof FileError) {
+                    continue;
+                }
+
+                const profile: FirefoxProfiles = {
+                    tree,
+                    database: new Map(),
+                    version: this.version(tree),
+                };
+
+                this.profiles.push(profile);
+            }
+        }
     }
 
     /**
@@ -54,7 +74,28 @@ export class FireFox {
      * @returns Array of `FirefoxHistory` 
      */
     public history(offset = 0, limit = 100): FirefoxHistory[] {
-        return firefoxHistory(this.paths, this.platform, this.unfold, offset, limit);
+        const sql = `SELECT 
+                        moz_places.id AS moz_places_id, 
+                        url, 
+                        title, 
+                        rev_host, 
+                        visit_count, 
+                        hidden, 
+                        typed, 
+                        last_visit_date, 
+                        guid, 
+                        foreign_count, 
+                        url_hash, 
+                        description, 
+                        preview_image_url, 
+                        origin_id, 
+                        prefix, 
+                        host, 
+                        moz_origins.frecency AS frequency 
+                    FROM 
+                        moz_places 
+                    JOIN moz_origins ON moz_places.origin_id = moz_origins.id LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxHistory(sql, this.unfold, this.protocol, this.profiles);
     }
 
     /**
@@ -64,7 +105,8 @@ export class FireFox {
      * @returns Array of `FirefoxCookies` 
      */
     public cookies(offset = 0, limit = 100): FirefoxCookies[] {
-        return firefoxCookies(this.paths, this.platform, offset, limit);
+        const sql = `select * from moz_cookies LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxCookies(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -74,7 +116,35 @@ export class FireFox {
      * @returns Array of `FirefoxDownloads` 
      */
     public downloads(offset = 0, limit = 100): FirefoxDownloads[] {
-        return firefoxDownloads(this.paths, this.platform, offset, limit);
+        const sql = `SELECT 
+                        moz_annos.id AS downloads_id, 
+                        place_id, 
+                        anno_attribute_id, 
+                        content, 
+                        flags, 
+                        expiration, 
+                        type, 
+                        dateAdded, 
+                        lastModified, 
+                        moz_places.id AS moz_places_id, 
+                        url, 
+                        title, 
+                        rev_host, 
+                        visit_count, 
+                        hidden, 
+                        typed, 
+                        last_visit_date, 
+                        guid, 
+                        foreign_count, 
+                        url_hash, 
+                        description, 
+                        preview_image_url, 
+                        name 
+                    FROM 
+                        moz_annos 
+                    JOIN moz_places ON moz_annos.place_id = moz_places.id 
+                    JOIN moz_anno_attributes ON anno_attribute_id = moz_anno_attributes.id LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxDownloads(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -82,7 +152,7 @@ export class FireFox {
      * @returns Array of `JSON` objects 
      */
     public addons(): FirefoxAddons[] {
-        return firefoxAddons(this.paths, this.platform);
+        return firefoxAddons(this.profiles);
     }
 
     /**
@@ -92,7 +162,15 @@ export class FireFox {
      * @returns Array of `FirefoxStorage` 
      */
     public storage(offset = 0, limit = 100): FirefoxStorage[] {
-        return firefoxStorage(this.paths, this.platform, offset, limit);
+        // Starting in at least version '154.0.1' last_maintenance_date was added
+        // Ex: last_maintenance_date: 20539
+        // 'accessed' column was removed
+
+        // Starting in at lease version 160 `persisted` may have been removed?
+        // const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time FROM origin LIMIT ${limit} OFFSET ${offset}`;
+
+        const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxStorage(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -100,15 +178,23 @@ export class FireFox {
      * @returns Array of `FirefoxBookmark` 
      */
     public bookmarks(): FirefoxBookmark[] {
-        return firefoxBookmark(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+
+        return firefoxBookmark(this.profiles, this.accessor, this.source);
     }
 
     /**
      * Function to extract sessions
-     * @returns Array of `FirefoxBookmark` 
+     * @returns Array of `FirefoxSession` 
      */
     public sessions(): FirefoxSession[] {
-        return firefoxSessions(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+
+        return firefoxSessions(this.profiles, this.accessor, this.source);
     }
 
     /**
@@ -118,7 +204,8 @@ export class FireFox {
      * @returns Array of `FirefoxFavicons`
      */
     public favicons(offset = 0, limit = 100): FirefoxFavicons[] {
-        return firefoxFavicons(this.paths, this.platform, offset, limit);
+        const sql = `SELECT icon_url, expire_ms FROM moz_icons LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxFavicons(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -128,7 +215,20 @@ export class FireFox {
      * @returns Array of `FirefoxFormHistory`
      */
     public formHistory(offset = 0, limit = 100): FirefoxFormHistory[] {
-        return firefoxFormhistory(this.paths, this.platform, offset, limit);
+        const sql = `SELECT 
+                        fieldname, 
+                        value, 
+                        timesUsed, 
+                        firstUsed, 
+                        lastUsed, 
+                        guid, 
+                        source 
+                    FROM 
+                        moz_formhistory 
+                    LEFT JOIN moz_history_to_sources ON moz_history_to_sources.history_id = moz_formhistory.id 
+                    LEFT JOIN moz_sources ON moz_history_to_sources.source_id = moz_sources.id
+                    LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxFormhistory(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -138,7 +238,8 @@ export class FireFox {
      * @returns Array of `FirefoxPermissions`
      */
     public permissions(offset = 0, limit = 100): FirefoxPermissions[] {
-        return firefoxPermissions(this.paths, this.platform, offset, limit);
+        const sql = `SELECT id, origin, type, permission, expireType, expireTime, modificationTime FROM moz_perms LIMIT ${limit} OFFSET ${offset}`;
+        return firefoxPermissions(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -156,7 +257,7 @@ export class FireFox {
                 break;
             }
             if (!this.unfold) {
-                entries.forEach(x => delete x["unfold"]);
+                entries.forEach(x => delete x[ "unfold" ]);
             }
             const status = manager.write_artifact(entries, `retrospect_firefox_history`);
             if (status instanceof SystemError) {
@@ -257,78 +358,20 @@ export class FireFox {
     }
 
     /**
-     * Get base path for all FireFox data
-     * @param platform OS `PlatformType`
-     * @returns Array of `FirefoxProfiles` or `ApplicationError`
+     * Identify FireFox data paths
+     * @returns Array of paths associated with FireFox paths
      */
-    private profiles(platform: PlatformType): FirefoxProfiles[] | ApplicationError {
-        let paths: GlobInfo[] = [];
-        switch (platform) {
-            case PlatformType.Darwin: {
-                const mac_paths = glob(
-                    `/Users/*/Library/Application Support/Firefox/Profiles/*/`,
-                );
-                if (mac_paths instanceof FileError) {
-                    return new ApplicationError(
-                        "FIREFOX",
-                        `failed to glob macos paths: ${mac_paths}`,
-                    );
-                }
-                paths = mac_paths;
-                break;
-            }
-            case PlatformType.Windows: {
-                let drive = getEnvValue("SystemDrive");
-                if (drive === "") {
-                    drive = "C:";
-                }
-                const win_paths = glob(
-                    `${drive}\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\`,
-                );
-                if (win_paths instanceof FileError) {
-                    return new ApplicationError(
-                        "FIREFOX",
-                        `failed to glob windows paths: ${win_paths}`,
-                    );
-                }
-                paths = win_paths;
-                break;
-            }
-            case PlatformType.Linux: {
-                // FireFox can now exist in two possible locations. Newer versions are under .config. Ubuntu by default uses Snap version of Firefox
-                const config_paths = [`/home/*/.mozilla/firefox/*/`, `/home/*/.config/mozilla/firefox/*/`, `/home/*/snap/firefox/common/.mozilla/firefox/*/`, `/home/*/snap/firefox/common/.config/mozilla/firefox/*/`];
-                for (const entry of config_paths) {
-                    const linux_paths = glob(entry);
-                    if (linux_paths instanceof FileError) {
-                        continue;
-                    }
-                    paths = paths.concat(linux_paths);
-                }
-                break;
-            }
+    private profilePath(): string[] {
+        this.platform = detectPlatform();
+        switch (this.platform) {
+            case PlatformType.Windows: return [ `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\` ];
+            case PlatformType.Darwin: return [ `/Users/*/Library/Application Support/Firefox/Profiles/*/` ];
+            case PlatformType.Linux: return [ `/home/*/.mozilla/firefox/*/`, `/home/*/.config/mozilla/firefox/*/`, `/home/*/snap/firefox/common/.mozilla/firefox/*/`, `/home/*/snap/firefox/common/.config/mozilla/firefox/*/` ];
             default: {
-                return [];
+                console.warn(`Unsupported platform. Defaulting to '/home/*/.config/mozilla/firefox/*/'`);
+                return [ "/home/*/.config/mozilla/firefox/*/" ];
             }
         }
-
-        const firefox_profiles: FirefoxProfiles[] = [];
-        for (const entry of paths) {
-            if (!entry.is_directory) {
-                continue;
-            }
-            const fox_version = this.version(this.platform, entry.full_path);
-            if (fox_version instanceof ApplicationError) {
-                continue;
-            }
-
-            const profile: FirefoxProfiles = {
-                full_path: entry.full_path,
-                version: fox_version,
-            };
-
-            firefox_profiles.push(profile);
-        }
-        return firefox_profiles;
     }
 
     /**
@@ -337,29 +380,30 @@ export class FireFox {
      * @param path Path to base FireFox user profile
      * @returns Version number or `ApplicationError`
      */
-    private version(platform: PlatformType, path: string): string | ApplicationError {
-        let version_path = `${path}/prefs.js`;
-        if (platform === PlatformType.Windows) {
-            version_path = `${path}\\prefs.js`;
+    private version(tree: DirectoryTree): string {
+        const file = tree.file("prefs.js");
+        if (file instanceof FileError || !isFileEntry(file)) {
+            return "Unknown version";
         }
-        const text_data = readTextFile(version_path);
+
+        const text_data = readTextFile(file.handle);
         if (text_data instanceof FileError) {
-            return new ApplicationError(`FIREFOX`, `could not read ${version_path}: ${text_data}`);
+            return "Unknown version";
         }
 
         const version_regex = /user_pref\("extensions.lastAppVersion".*/;
         const match = text_data.match(version_regex);
         if (match === null) {
-            return new ApplicationError(`FIREFOX`, `could not match version regex`);
+            return "Unknown version";
         }
         const version_line = match?.at(0);
         if (version_line === undefined) {
-            return new ApplicationError(`FIREFOX`, `could not find version line got undefined`);
+            return "Unknown version";
         }
 
         const version_string = version_line.split(",").at(1);
         if (version_string === undefined) {
-            return new ApplicationError(`FIREFOX`, `could not find version got undefined`);
+            return "Unknown version";
         }
 
         const version_value = version_string.replace(" ", "").replaceAll('"', "").replace(")", "").replace(";", "");

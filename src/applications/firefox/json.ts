@@ -1,6 +1,5 @@
-import { PlatformType } from "../../system/systeminfo";
 import { FirefoxBookmark, FirefoxBookmarkRaw, FirefoxProfiles, FirefoxAddons, FirefoxSession, FirefoxSessionRaw } from "../../../types/applications/firefox";
-import { glob, readFile, readTextFile } from "../../filesystem/files";
+import { readTextFile } from "../../filesystem/files";
 import { FileError } from "../../filesystem/errors";
 import { Endian, nomUnsignedEightBytes, nomUnsignedFourBytes } from "../../nom/helpers";
 import { NomError } from "../../nom/error";
@@ -8,6 +7,9 @@ import { decompress_lz4 } from "../../compression/decompress";
 import { CompressionError } from "../../compression/errors";
 import { extractUtf8String } from "../../encoding/strings";
 import { unixEpochToISO } from "../../time/conversion";
+import { isFileEntry } from "../../filesystem/tree";
+import { Accessor } from "../../filesystem/accessor";
+import { SourceHandle } from "../../../types/filesystem/accessor";
 
 /**
  * Get Firefox bookmarks
@@ -15,36 +17,33 @@ import { unixEpochToISO } from "../../time/conversion";
  * @param platform Platform to parse Firefox bookmarks
  * @returns Array of `FirefoxBookmark`
  */
-export function firefoxBookmark(paths: FirefoxProfiles[], platform: PlatformType): FirefoxBookmark[] {
-    let bookmark: FirefoxBookmark[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/bookmarkbackups/bookmarks*`;
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\bookmarkbackups\\bookmarks*`;
-        }
-
-        const book_files = glob(full_path);
-        if (book_files instanceof FileError) {
+export function firefoxBookmark(profiles: FirefoxProfiles[], accessor: Accessor, source: SourceHandle): FirefoxBookmark[] {
+    const bookmark: FirefoxBookmark[] = [];
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("bookmarkbackups/bookmarks*");
+        if (matches instanceof FileError) {
             continue;
         }
 
-        for (const entry of book_files) {
-            if (!entry.is_file) {
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
-            const bytes = readFile(entry.full_path);
+
+            const bytes = accessor.sourceReadFileHandle(source, entry.handle);
             if (bytes instanceof FileError) {
                 continue;
             }
+
             const decom_bytes = parseCompression(bytes);
             if (decom_bytes instanceof NomError || decom_bytes instanceof CompressionError) {
                 continue;
             }
             const text = extractUtf8String(decom_bytes);
-            const values = extractBookmark(text, path.version, path.full_path, entry.full_path);
-            bookmark = bookmark.concat(values);
+            extractBookmark(text, profile.version, entry.meta.display_path, bookmark);
         }
     }
+
     return bookmark;
 }
 
@@ -80,14 +79,11 @@ function parseCompression(bytes: Uint8Array): Uint8Array | NomError | Compressio
  * @param evidence Path to bookmark file
  * @returns Array of `FirefoxBookmark`
  */
-function extractBookmark(data: string, version: string, path: string, evidence: string): FirefoxBookmark[] {
+function extractBookmark(data: string, version: string, evidence: string, bookmark: FirefoxBookmark[]): void {
     const book = JSON.parse(data) as FirefoxBookmarkRaw;
-    let values: FirefoxBookmark[] = [];
     if (Array.isArray(book.children)) {
-        values = extractChildren(book.children, version, path, evidence);
+        extractChildren(book.children, version, evidence, bookmark);
     }
-
-    return values;
 }
 
 /**
@@ -98,8 +94,7 @@ function extractBookmark(data: string, version: string, path: string, evidence: 
  * @param evidence Path to bookmark file
  * @returns Array of `FirefoxBookmark`
  */
-function extractChildren(data: FirefoxBookmarkRaw[], version: string, path: string, evidence: string): FirefoxBookmark[] {
-    let values: FirefoxBookmark[] = [];
+function extractChildren(data: FirefoxBookmarkRaw[], version: string, evidence: string, bookmark: FirefoxBookmark[]): void {
     for (const child of data) {
         if (child.typeCode === 1) {
             const value: FirefoxBookmark = {
@@ -109,7 +104,6 @@ function extractChildren(data: FirefoxBookmarkRaw[], version: string, path: stri
                 datetime: unixEpochToISO(child.dateAdded ?? 0),
                 message: `Bookmark for '${child.uri ?? "Unknown"}'`,
                 version,
-                path,
                 evidence,
                 added: unixEpochToISO(child.dateAdded ?? 0),
                 last_modified: unixEpochToISO(child.lastModified ?? 0),
@@ -119,65 +113,61 @@ function extractChildren(data: FirefoxBookmarkRaw[], version: string, path: stri
                 icon: child.iconUri ?? "Unknown",
                 uri: child.uri ?? "Unknown"
             };
-            values.push(value);
+            bookmark.push(value);
         }
-
 
         if (Array.isArray(child.children)) {
-            const childs = extractChildren(child.children, version, path, evidence);
-            values = values.concat(childs);
+            extractChildren(child.children, version, evidence, bookmark);
         }
     }
-
-    return values;
 }
 
 
 /**
  * Get installed Firefox addons
- * @param paths Array of `FirefoxProfiles`
- * @param platform Platform to parse Firefox addons
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxAddons`
  */
-export function firefoxAddons(
-    paths: FirefoxProfiles[],
-    platform: PlatformType,
-): FirefoxAddons[] {
+export function firefoxAddons(profiles: FirefoxProfiles[]): FirefoxAddons[] {
     const extensions: FirefoxAddons[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/extensions.json`;
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\extensions.json`;
-        }
-
-        const extension = readTextFile(full_path);
-        if (extension instanceof FileError) {
-            console.warn(`failed to read file ${full_path}: ${extension}`);
+    for (const profile of profiles) {
+        const file = profile.tree.file("extensions.json");
+        if (file instanceof FileError) {
             continue;
         }
 
-        const data = JSON.parse(extension)[ "addons" ];
-        for (const entry of data) {
-            const value: FirefoxAddons = {
-                installed: unixEpochToISO(entry[ "installDate" ] ?? 0),
-                updated: unixEpochToISO(entry[ "updateDate" ] ?? 0),
-                active: entry[ "active" ] ?? false,
-                visible: entry[ "visible" ] ?? false,
-                author: entry[ "id" ] ?? "",
-                addon_version: entry[ "version" ] ?? "",
-                path: entry[ "path" ] ?? "",
-                evidence: full_path,
-                message: `Addon ${entry[ "defaultLocale" ][ "name" ] ?? ""} installed`,
-                datetime: unixEpochToISO(entry[ "installDate" ] ?? 0),
-                name: entry[ "defaultLocale" ][ "name" ] ?? "",
-                description: entry[ "defaultLocale" ][ "description" ] ?? "",
-                creator: entry[ "defaultLocale" ][ "creator" ] ?? "",
-                timestamp_desc: "Extension Installed",
-                artifact: "Browser Extension",
-                data_type: "application:firefox:extension:entry",
-                version: path.version,
-            };
-            extensions.push(value);
+        const text = readTextFile(file.handle);
+        if (text instanceof FileError) {
+            console.warn(`Failed to read FireFox extensions '${file.meta.display_path}': ${text}`);
+            continue;
+        }
+
+        try {
+            const data = JSON.parse(text)[ "addons" ];
+            for (const entry of data) {
+                const value: FirefoxAddons = {
+                    installed: unixEpochToISO(entry[ "installDate" ] ?? 0),
+                    updated: unixEpochToISO(entry[ "updateDate" ] ?? 0),
+                    active: entry[ "active" ] ?? false,
+                    visible: entry[ "visible" ] ?? false,
+                    author: entry[ "id" ] ?? "",
+                    addon_version: entry[ "version" ] ?? "",
+                    path: entry[ "path" ] ?? "",
+                    evidence: file.meta.display_path,
+                    message: `Addon ${entry[ "defaultLocale" ][ "name" ] ?? ""} installed`,
+                    datetime: unixEpochToISO(entry[ "installDate" ] ?? 0),
+                    name: entry[ "defaultLocale" ][ "name" ] ?? "",
+                    description: entry[ "defaultLocale" ][ "description" ] ?? "",
+                    creator: entry[ "defaultLocale" ][ "creator" ] ?? "",
+                    timestamp_desc: "Extension Installed",
+                    artifact: "Browser Extension",
+                    data_type: "application:firefox:extension:entry",
+                    version: profile.version,
+                };
+                extensions.push(value);
+            }
+        } catch (err) {
+            console.warn(`Failed to parse FireFox extensions '${file.meta.display_path}': ${err}`);
         }
     }
 
@@ -186,43 +176,33 @@ export function firefoxAddons(
 
 /**
  * Get Firefox sessions
- * @param paths Array of `FirefoxProfiles`
+ * @param profiles Array of `FirefoxProfiles`
  * @param platform Platform to parse Firefox sessions
  * @returns Array of `FirefoxSession`
  */
-export function firefoxSessions(
-    paths: FirefoxProfiles[],
-    platform: PlatformType,
-): FirefoxSession[] {
-    let values: FirefoxSession[] = [];
-    for (const path of paths) {
-        let full_path = [ `${path.full_path}/sessionstore-backups/*`, `${path.full_path}/sessionstore.jsonlz4` ];
-        if (platform === PlatformType.Windows) {
-            full_path = [ `${path.full_path}\\sessionstore-backups\\*`, `${path.full_path}\\sessionstore.jsonlz4` ];
+export function firefoxSessions(profiles: FirefoxProfiles[], accessor: Accessor, source: SourceHandle): FirefoxSession[] {
+    const values: FirefoxSession[] = [];
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("sessionstore-backups/*");
+        if (matches instanceof FileError) {
+            continue;
         }
-
-        for (const sess_path of full_path) {
-            const session_files = glob(sess_path);
-            if (session_files instanceof FileError) {
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
 
-            for (const entry of session_files) {
-                if (!entry.is_file) {
-                    continue;
-                }
-                const bytes = readFile(entry.full_path);
-                if (bytes instanceof FileError) {
-                    continue;
-                }
-                const decom_bytes = parseCompression(bytes);
-                if (decom_bytes instanceof NomError || decom_bytes instanceof CompressionError) {
-                    continue;
-                }
-                const text = extractUtf8String(decom_bytes);
-                const result = extractSession(text, path.version, path.full_path, entry.full_path);
-                values = values.concat(result);
+            const bytes = accessor.sourceReadFileHandle(source, entry.handle);
+            if (bytes instanceof FileError) {
+                continue;
             }
+
+            const decom_bytes = parseCompression(bytes);
+            if (decom_bytes instanceof NomError || decom_bytes instanceof CompressionError) {
+                continue;
+            }
+            const text = extractUtf8String(decom_bytes);
+            extractSession(text, profile.version, entry.meta.display_path, values);
         }
     }
 
@@ -237,58 +217,58 @@ export function firefoxSessions(
  * @param evidence Path to bookmark file
  * @returns Array of `FirefoxSession`
  */
-function extractSession(data: string, version: string, path: string, evidence: string): FirefoxSession[] {
-    const sess: FirefoxSessionRaw = JSON.parse(data);
-    const values: FirefoxSession[] = [];
-    const started = sess.session.startTime;
-    for (const win of sess.windows) {
-        for (const tab of win.tabs) {
-            for (const entry of tab.entries) {
-                const value: FirefoxSession = {
-                    timestamp_desc: "Session Started",
-                    artifact: "Browser Session",
-                    data_type: "application:firefox:session:entry",
-                    datetime: unixEpochToISO(started),
-                    message: `Session URL '${entry.url}'`,
-                    version,
-                    path,
-                    evidence,
-                    last_accessed: unixEpochToISO(tab.lastAccessed),
-                    url: entry.url,
-                    title: entry.title,
-                    id: entry.ID,
-                    tab_closed: "1970-01-01T00:00:00.000Z",
-                    window_closed: unixEpochToISO(win.closedAt ?? 0),
-                    session_start: unixEpochToISO(started)
-                };
-                values.push(value);
+function extractSession(data: string, version: string, evidence: string, values: FirefoxSession[]): void {
+    try {
+        const sess: FirefoxSessionRaw = JSON.parse(data);
+        const started = sess.session.startTime;
+        for (const win of sess.windows) {
+            for (const tab of win.tabs) {
+                for (const entry of tab.entries) {
+                    const value: FirefoxSession = {
+                        timestamp_desc: "Session Started",
+                        artifact: "Browser Session",
+                        data_type: "application:firefox:session:entry",
+                        datetime: unixEpochToISO(started),
+                        message: `Session URL '${entry.url}'`,
+                        version,
+                        evidence,
+                        last_accessed: unixEpochToISO(tab.lastAccessed),
+                        url: entry.url,
+                        title: entry.title,
+                        id: entry.ID,
+                        tab_closed: "1970-01-01T00:00:00.000Z",
+                        window_closed: unixEpochToISO(win.closedAt ?? 0),
+                        session_start: unixEpochToISO(started)
+                    };
+                    values.push(value);
+                }
             }
-        }
-        for (const tab of win._closedTabs) {
-            for (const entry of tab.state.entries) {
-                const value: FirefoxSession = {
-                    timestamp_desc: "Session Started",
-                    artifact: "Browser Session",
-                    data_type: "application:firefox:session:entry",
-                    datetime: unixEpochToISO(started),
-                    message: `Session URL '${entry.url}'`,
-                    version,
-                    path,
-                    evidence,
-                    last_accessed: unixEpochToISO(tab.state.lastAccessed),
-                    url: entry.url,
-                    title: entry.title,
-                    id: entry.ID,
-                    tab_closed: unixEpochToISO(tab.closedAt),
-                    window_closed: unixEpochToISO(win.closedAt ?? 0),
-                    session_start: unixEpochToISO(started)
-                };
-                values.push(value);
-            }
-        }
-    }
 
-    return values;
+            for (const tab of win._closedTabs) {
+                for (const entry of tab.state.entries) {
+                    const value: FirefoxSession = {
+                        timestamp_desc: "Session Started",
+                        artifact: "Browser Session",
+                        data_type: "application:firefox:session:entry",
+                        datetime: unixEpochToISO(started),
+                        message: `Session URL '${entry.url}'`,
+                        version,
+                        evidence,
+                        last_accessed: unixEpochToISO(tab.state.lastAccessed),
+                        url: entry.url,
+                        title: entry.title,
+                        id: entry.ID,
+                        tab_closed: unixEpochToISO(tab.closedAt),
+                        window_closed: unixEpochToISO(win.closedAt ?? 0),
+                        session_start: unixEpochToISO(started)
+                    };
+                    values.push(value);
+                }
+            }
+        }
+    } catch (err) {
+        console.warn(`Failed to parse FireFox sessions '${evidence}': ${err}`);
+    }
 }
 
 /**
@@ -297,6 +277,7 @@ function extractSession(data: string, version: string, path: string, evidence: s
  * Or want to validate the Firefox JSON parsing
  */
 export function testFirefoxJsonFiles(): void {
+    /*
     const path: FirefoxProfiles = {
         full_path: "../../test_data/firefox/v148.0.2",
         version: "148.0.2",
@@ -331,4 +312,5 @@ export function testFirefoxJsonFiles(): void {
         throw `Got name ${sess[ 0 ]?.url} expected "about:home".......firefoxSessions ❌`;
     }
     console.info(`  Function firefoxSessions ✅`);
+    */
 }

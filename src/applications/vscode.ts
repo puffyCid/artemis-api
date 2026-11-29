@@ -43,7 +43,7 @@ export class Vscode {
     }
 
     for (const entry of matches) {
-      // We want the base directory for Epiphany artifacts
+      // We want the base directory for VSCode artifacts
       if (entry.meta.kind !== EntryKind.Directory) {
         continue;
       }
@@ -261,12 +261,12 @@ export class Vscode {
   private profilePath(): string {
     this.platform = detectPlatform();
     switch (this.platform) {
-      case PlatformType.Windows: return `${getSystemDrive()}\\Users`;
-      case PlatformType.Darwin: return "/Users";
-      case PlatformType.Linux: return "/home";
+      case PlatformType.Windows: return `${getSystemDrive()}\\Users\\*`;
+      case PlatformType.Darwin: return "/Users/*";
+      case PlatformType.Linux: return "/home/*";
       default: {
-        console.warn(`Unsupported platform. Defaulting to '/home'`);
-        return "/home";
+        console.warn(`Unsupported platform. Defaulting to '/home/*'`);
+        return "/home/*";
       }
     }
   }

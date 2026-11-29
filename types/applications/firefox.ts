@@ -1,3 +1,5 @@
+import { Sqlite } from "../../src/applications/sqlite";
+import { DirectoryTree } from "../../src/filesystem/tree";
 import { Url } from "../http/unfold";
 
 /**
@@ -152,7 +154,8 @@ export interface FirefoxFavicons {
 }
 
 export interface FirefoxProfiles {
-  full_path: string;
+  tree: DirectoryTree;
+  database: Map<string, Sqlite | null>;
   version: string;
 }
 
@@ -209,7 +212,6 @@ export interface FirefoxFormHistory {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   search_term: string;
   last_used: string;
@@ -227,7 +229,6 @@ export interface FirefoxBookmark {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   added: string;
   last_modified: string;
@@ -250,7 +251,7 @@ export interface FirefoxBookmarkRaw {
   root: string;
   iconUri: string | undefined;
   uri: string | undefined;
-  children: FirefoxBookmarkRaw[] | undefined
+  children: FirefoxBookmarkRaw[] | undefined;
 }
 
 export interface FirefoxSession {
@@ -260,7 +261,6 @@ export interface FirefoxSession {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   last_accessed: string;
   url: string;
@@ -289,7 +289,7 @@ export interface FirefoxSessionRaw {
         url: string;
         title: string;
         ID: number;
-      }[]
+      }[];
     }[],
     _closedTabs: {
       state: {
@@ -307,7 +307,7 @@ export interface FirefoxSessionRaw {
   session: {
     lastUpdate: bigint;
     startTime: bigint;
-  }
+  };
 }
 
 export interface FirefoxPermissions {
@@ -317,7 +317,6 @@ export interface FirefoxPermissions {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   url: string;
   type: string;

@@ -1,100 +1,70 @@
 import { FirefoxCookies, FirefoxDownloads, FirefoxFavicons, FirefoxFormHistory, FirefoxHistory, FirefoxPermissions, FirefoxProfiles, FirefoxStorage, PermissionExpire, PermissionType, Respository } from "../../../types/applications/firefox";
-import { PlatformType } from "../../system/systeminfo";
+import { AccessorProtocol } from "../../../types/filesystem/accessor";
+import { FileError } from "../../filesystem/errors";
 import { unixEpochToISO } from "../../time/conversion";
 import { Unfold } from "../../unfold/client";
 import { UnfoldError } from "../../unfold/error";
 import { ApplicationError } from "../errors";
-import { querySqlite } from "../sqlite";
+import { querySqlite, Sqlite } from "../sqlite";
 
 /**
  * Get FireFox history for users
- * @param paths Array of `FirefoxProfiles`
- * @param platform OS `PlatformType`
- * @param unfold Enable unfold parsing
- * @param offset Starting DB offset
- * @param limit Number of records to return
+ * @param sql SQL query to running
+ * @param unfold Whether to enable URL unfolding
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxHistory`
  */
-export function firefoxHistory(paths: FirefoxProfiles[], platform: PlatformType, unfold: boolean, offset: number, limit: number): FirefoxHistory[] {
-    const query = `SELECT 
-                      moz_places.id AS moz_places_id, 
-                      url, 
-                      title, 
-                      rev_host, 
-                      visit_count, 
-                      hidden, 
-                      typed, 
-                      last_visit_date, 
-                      guid, 
-                      foreign_count, 
-                      url_hash, 
-                      description, 
-                      preview_image_url, 
-                      origin_id, 
-                      prefix, 
-                      host, 
-                      moz_origins.frecency AS frequency 
-                    FROM 
-                      moz_places 
-                    JOIN moz_origins ON moz_places.origin_id = moz_origins.id LIMIT ${limit} OFFSET ${offset}`;
+export function firefoxHistory(sql: string, unfold: boolean, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxHistory[] {
     const hits: FirefoxHistory[] = [];
-    let client: Unfold | undefined = undefined;
-    if (unfold) {
-        client = new Unfold();
-    }
+    const client = unfold ? new Unfold() : undefined;
 
-    for (const path of paths) {
-        let full_path = `${path.full_path}/places.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\places.sqlite`;
-        }
-
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results}`);
+    for (const profile of profiles) {
+        const data = query(profile, "places.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
 
         // Loop through history rows
-        for (const entry of results) {
+        for (const entry of data.rows) {
             const history_row: FirefoxHistory = {
-                moz_places_id: entry["moz_places_id"] as number ?? 0,
-                url: entry["url"] as string ?? "",
-                title: entry["title"] as string ?? "",
-                rev_host: entry["rev_host"] as string ?? "",
-                visit_count: entry["visit_count"] as number ?? 0,
-                hidden: entry["hidden"] as number ?? 0,
-                typed: entry["typed"] as number ?? 0,
-                frequency: entry["frequency"] as number ?? 0,
+                moz_places_id: entry[ "moz_places_id" ] as number ?? 0,
+                url: entry[ "url" ] as string ?? "",
+                title: entry[ "title" ] as string ?? "",
+                rev_host: entry[ "rev_host" ] as string ?? "",
+                visit_count: entry[ "visit_count" ] as number ?? 0,
+                hidden: entry[ "hidden" ] as number ?? 0,
+                typed: entry[ "typed" ] as number ?? 0,
+                frequency: entry[ "frequency" ] as number ?? 0,
                 last_visit_date: unixEpochToISO(
-                    entry["last_visit_date"] as bigint ?? 0
+                    entry[ "last_visit_date" ] as bigint ?? 0
                 ),
-                guid: entry["guid"] as string ?? "",
-                foreign_count: entry["foreign_count"] as number ?? 0,
-                url_hash: entry["url_hash"] as number ?? 0,
-                description: entry["description"] as string ?? "",
-                preview_image_url: entry["preview_image_url"] as string ?? "",
-                prefix: entry["prefix"] as string ?? "",
-                host: entry["host"] as string ?? "",
+                guid: entry[ "guid" ] as string ?? "",
+                foreign_count: entry[ "foreign_count" ] as number ?? 0,
+                url_hash: entry[ "url_hash" ] as number ?? 0,
+                description: entry[ "description" ] as string ?? "",
+                preview_image_url: entry[ "preview_image_url" ] as string ?? "",
+                prefix: entry[ "prefix" ] as string ?? "",
+                host: entry[ "host" ] as string ?? "",
                 unfold: undefined,
-                evidence: full_path,
-                message: entry["url"] as string ?? "",
+                evidence: data.evidence,
+                message: entry[ "url" ] as string ?? "",
                 datetime: unixEpochToISO(
-                    entry["last_visit_date"] as bigint ?? 0
+                    entry[ "last_visit_date" ] as bigint ?? 0
                 ),
                 timestamp_desc: "URL Visited",
                 artifact: "URL History",
                 data_type: "application:firefox:history:entry",
-                version: path.version,
+                version: profile.version,
             };
 
-            if (unfold && typeof client !== 'undefined') {
-                const result = client.parseUrl(history_row.url);
-                if (!(result instanceof UnfoldError)) {
-                    history_row.unfold = result;
+            if (client !== undefined && history_row.url !== null && history_row.url !== "") {
+                const status = client.parseUrl(history_row.url);
+                if (!(status instanceof UnfoldError)) {
+                    history_row.unfold = status;
                 }
             }
+
             hits.push(history_row);
         }
     }
@@ -104,99 +74,62 @@ export function firefoxHistory(paths: FirefoxProfiles[], platform: PlatformType,
 
 /**
  * Get FireFox downloads for users
- * @param paths Array of `FirefoxProfiles`
- * @param platform OS `PlatformType`
- * @param offset Starting DB offset
- * @param limit Number of records to return
+ * @param sql SQL query to running
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxDownloads` or `ApplicationError`
  */
-export function firefoxDownloads(paths: FirefoxProfiles[], platform: PlatformType, offset: number, limit: number): FirefoxDownloads[] {
-    const query = `SELECT 
-                      moz_annos.id AS downloads_id, 
-                      place_id, 
-                      anno_attribute_id, 
-                      content, 
-                      flags, 
-                      expiration, 
-                      type, 
-                      dateAdded, 
-                      lastModified, 
-                      moz_places.id AS moz_places_id, 
-                      url, 
-                      title, 
-                      rev_host, 
-                      visit_count, 
-                      hidden, 
-                      typed, 
-                      last_visit_date, 
-                      guid, 
-                      foreign_count, 
-                      url_hash, 
-                      description, 
-                      preview_image_url, 
-                      name 
-                    FROM 
-                      moz_annos 
-                      JOIN moz_places ON moz_annos.place_id = moz_places.id 
-                      JOIN moz_anno_attributes ON anno_attribute_id = moz_anno_attributes.id LIMIT ${limit} OFFSET ${offset}`;
+export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxDownloads[] {
     const hits: FirefoxDownloads[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/places.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\places.sqlite`;
-        }
-
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results}`);
+    for (const profile of profiles) {
+        const data = query(profile, "places.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
-        // Loop through downloads rows
-        for (const entry of results) {
+
+        for (const entry of data.rows) {
             const download_row: FirefoxDownloads = {
-                id: entry["id"] as number ?? 0,
-                place_id: entry["place_id"] as number ?? 0,
-                anno_attribute_id: entry["anno_attribute_id"] as number ?? 0,
-                content: entry["content"] as string ?? "",
-                flags: entry["flags"] as number ?? 0,
-                expiration: entry["expiration"] as number ?? 0,
-                download_type: entry["download_type"] as number ?? 0,
+                id: entry[ "id" ] as number ?? 0,
+                place_id: entry[ "place_id" ] as number ?? 0,
+                anno_attribute_id: entry[ "anno_attribute_id" ] as number ?? 0,
+                content: entry[ "content" ] as string ?? "",
+                flags: entry[ "flags" ] as number ?? 0,
+                expiration: entry[ "expiration" ] as number ?? 0,
+                download_type: entry[ "download_type" ] as number ?? 0,
                 date_added: unixEpochToISO(
-                    entry["date_added"] as bigint ?? 0
+                    entry[ "date_added" ] as bigint ?? 0
                 ),
                 last_modified: unixEpochToISO(
-                    entry["last_modified"] as bigint ?? 0
+                    entry[ "last_modified" ] as bigint ?? 0
                 ),
-                name: entry["name"] as string ?? "",
-                evidence: full_path,
+                name: entry[ "name" ] as string ?? "",
+                evidence: data.evidence,
                 message: "",
                 datetime: unixEpochToISO(
-                    entry["date_added"] as bigint ?? 0
+                    entry[ "date_added" ] as bigint ?? 0
                 ),
                 timestamp_desc: "File Download Start",
                 artifact: "File Download",
                 data_type: "application:firefox:downloads:entry",
-                moz_places_id: entry["moz_places_id"] as number ?? 0,
-                url: entry["url"] as string ?? "",
-                title: entry["title"] as string ?? "",
-                rev_host: entry["rev_host"] as string ?? "",
-                visit_count: entry["visit_count"] as number ?? 0,
-                hidden: entry["hidden"] as number ?? 0,
-                typed: entry["typed"] as number ?? 0,
-                frequency: entry["frequency"] as number ?? 0,
+                moz_places_id: entry[ "moz_places_id" ] as number ?? 0,
+                url: entry[ "url" ] as string ?? "",
+                title: entry[ "title" ] as string ?? "",
+                rev_host: entry[ "rev_host" ] as string ?? "",
+                visit_count: entry[ "visit_count" ] as number ?? 0,
+                hidden: entry[ "hidden" ] as number ?? 0,
+                typed: entry[ "typed" ] as number ?? 0,
+                frequency: entry[ "frequency" ] as number ?? 0,
                 last_visit_date: unixEpochToISO(
-                    entry["last_visit_date"] as bigint ?? 0
+                    entry[ "last_visit_date" ] as bigint ?? 0
                 ),
-                guid: entry["guid"] as string ?? "",
-                foreign_count: entry["foreign_count"] as number ?? 0,
-                url_hash: entry["url_hash"] as number ?? 0,
-                description: entry["description"] as string ?? "",
-                preview_image_url: entry["preview_image_url"] as string ?? "",
-                version: path.version,
+                guid: entry[ "guid" ] as string ?? "",
+                foreign_count: entry[ "foreign_count" ] as number ?? 0,
+                url_hash: entry[ "url_hash" ] as number ?? 0,
+                description: entry[ "description" ] as string ?? "",
+                preview_image_url: entry[ "preview_image_url" ] as string ?? "",
+                version: profile.version,
             };
             download_row.message = `File download from: ${download_row.url} | File: ${download_row.name}`;
-
             hits.push(download_row);
         }
     }
@@ -206,167 +139,133 @@ export function firefoxDownloads(paths: FirefoxProfiles[], platform: PlatformTyp
 
 /**
  * Get FireFox cookies for users
- * @param paths Array of `FirefoxProfiles`
- * @param platform OS `PlatformType`
- * @param offset Starting DB offset
- * @param limit Number of records to return
+ * @param sql SQL query to running
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxCookies` or `ApplicationError`
  */
-export function firefoxCookies(paths: FirefoxProfiles[], platform: PlatformType, offset: number, limit: number): FirefoxCookies[] {
+export function firefoxCookies(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxCookies[] {
     const cookies: FirefoxCookies[] = [];
-    const query = `select * from moz_cookies LIMIT ${limit} OFFSET ${offset}`;
-
-    for (const path of paths) {
-        let full_path = `${path.full_path}/cookies.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\cookies.sqlite`;
-        }
-
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results.message}`);
+    for (const profile of profiles) {
+        const data = query(profile, "cookies.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
 
-        for (const entry of results) {
+        for (const entry of data.rows) {
             const cookie_entry: FirefoxCookies = {
-                id: entry["id"] as number,
-                origin_attributes: entry["originAttributes"] as string,
-                in_browser_element: !!(entry["inBrowserElement"] as number),
-                same_site: !!(entry["sameSite"] as number),
-                scheme_map: entry["schemeMap"] as number,
-                name: entry["name"] as string ?? "",
-                value: entry["value"] as string ?? "",
-                path: entry["path"] as string ?? "",
+                id: entry[ "id" ] as number,
+                origin_attributes: entry[ "originAttributes" ] as string,
+                in_browser_element: !!(entry[ "inBrowserElement" ] as number),
+                same_site: !!(entry[ "sameSite" ] as number),
+                scheme_map: entry[ "schemeMap" ] as number,
+                name: entry[ "name" ] as string ?? "",
+                value: entry[ "value" ] as string ?? "",
+                path: entry[ "path" ] as string ?? "",
                 expiry: unixEpochToISO(
-                    (entry["expiry"] as bigint ?? 0)
+                    (entry[ "expiry" ] as bigint ?? 0)
                 ),
-                is_secure: !!(entry["isSecure"] as number ?? 0),
-                is_http_only: !!(entry["isHttpOnly"] as number ?? 0),
-                host: entry["host"] as string ?? "",
-                evidence: full_path,
+                is_secure: !!(entry[ "isSecure" ] as number ?? 0),
+                is_http_only: !!(entry[ "isHttpOnly" ] as number ?? 0),
+                host: entry[ "host" ] as string ?? "",
+                evidence: data.evidence,
                 message: "",
                 datetime: unixEpochToISO(
-                    entry["expiry"] as bigint ?? 0
+                    entry[ "expiry" ] as bigint ?? 0
                 ),
                 timestamp_desc: "Cookie Expires",
                 artifact: "Website Cookie",
                 data_type: "application:firefox:cookies:entry",
                 last_accessed: unixEpochToISO(
-                    (entry["lastAccessed"] as bigint ?? 0)
+                    (entry[ "lastAccessed" ] as bigint ?? 0)
                 ),
                 creation_time: unixEpochToISO(
-                    (entry["creationTime"] as bigint ?? 0)
+                    (entry[ "creationTime" ] as bigint ?? 0)
                 ),
-                version: path.version,
+                version: profile.version,
             };
 
             cookie_entry.message = `Cookie from ${cookie_entry.host} | Value: ${cookie_entry.value}`;
             cookies.push(cookie_entry);
         }
-
     }
-    return cookies;
 
+    return cookies;
 }
 
 /**
  * Get FireFox favicons for urls
- * @param paths Array of `FirefoxProfiles`
- * @param platform OS `PlatformType`
- * @param offset Starting DB offset
- * @param limit Number of records to return
+ * @param sql SQL query to running
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxFavicons` or `ApplicationError`
  */
-export function firefoxFavicons(paths: FirefoxProfiles[], platform: PlatformType, offset: number, limit: number): FirefoxFavicons[] {
+export function firefoxFavicons(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxFavicons[] {
     const favicons: FirefoxFavicons[] = [];
-    const query = `SELECT icon_url, expire_ms FROM moz_icons LIMIT ${limit} OFFSET ${offset}`;
-
-    for (const path of paths) {
-        let full_path = `${path.full_path}/favicons.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\favicons.sqlite`;
-        }
-
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results}`);
+    for (const profile of profiles) {
+        const data = query(profile, "favicons.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
 
-        for (const entry of results) {
+        for (const entry of data.rows) {
             const fav_entry: FirefoxFavicons = {
-                icon_url: entry["icon_url"] as string,
-                expires: unixEpochToISO(entry["expire_ms"] as number),
-                evidence: full_path,
-                datetime: unixEpochToISO(entry["expire_ms"] as number),
+                icon_url: entry[ "icon_url" ] as string,
+                expires: unixEpochToISO(entry[ "expire_ms" ] as number),
+                evidence: data.evidence,
+                datetime: unixEpochToISO(entry[ "expire_ms" ] as number),
                 timestamp_desc: "Favicon Expires",
                 artifact: "URL Favicon",
                 data_type: "application:firefox:favicons:entry",
-                message: `Favicon: ${entry["icon_url"]}`,
-                version: path.version,
+                message: `Favicon: ${entry[ "icon_url" ]}`,
+                version: profile.version,
             };
 
             favicons.push(fav_entry);
         }
-
     }
+
     return favicons;
 }
 
 /**
  * Get FireFox storage info
- * @param paths Array of `FirefoxProfiles`
- * @param platform OS `PlatformType`
- * @param offset Starting DB offset
- * @param limit Number of records to return
+ * @param sql SQL query to running
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxFavicons` or `ApplicationError`
  */
-export function firefoxStorage(paths: FirefoxProfiles[], platform: PlatformType, offset: number, limit: number): FirefoxStorage[] {
-    // Starting in at least version '154.0.1' last_maintenance_date was added
-    // Ex: last_maintenance_date: 20539
-    // 'accessed' column was removed
-    const query = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin LIMIT ${limit} OFFSET ${offset}`;
-
+export function firefoxStorage(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxStorage[] {
     const storage: FirefoxStorage[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/storage.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\storage.sqlite`;
-        }
-
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results}`);
+    for (const profile of profiles) {
+        const data = query(profile, "storage.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
 
-        for (const entry of results) {
+        for (const entry of data.rows) {
             const fav_entry: FirefoxStorage = {
-                evidence: full_path,
-                repository: getRepo(entry["repository_id"] as number),
-                group: entry["group_"] as string,
-                origin: entry["origin"] as string,
-                client_usages: entry["client_usages"] as string,
-                last_access: unixEpochToISO(entry["last_access_time"] as number),
-                accessed: entry["accessed"] as number,
-                persisted: entry["persisted"] as number,
-                suffix: entry["suffix"] as string ?? undefined,
-                datetime: unixEpochToISO(entry["last_access_time"] as number),
+                evidence: data.evidence,
+                repository: getRepo(entry[ "repository_id" ] as number),
+                group: entry[ "group_" ] as string,
+                origin: entry[ "origin" ] as string,
+                client_usages: entry[ "client_usages" ] as string,
+                last_access: unixEpochToISO(entry[ "last_access_time" ] as number),
+                accessed: entry[ "accessed" ] as number,
+                persisted: entry[ "persisted" ] as number,
+                suffix: entry[ "suffix" ] as string ?? undefined,
+                datetime: unixEpochToISO(entry[ "last_access_time" ] as number),
                 timestamp_desc: "Website Storage Last Accessed",
                 artifact: "Website Storage",
                 data_type: "application:firefox:storage:entry",
-                message: `Storage for ${entry["origin"]}`,
-                version: path.version,
+                message: `Storage for ${entry[ "origin" ]}`,
+                version: profile.version,
             };
 
             storage.push(fav_entry);
         }
-
     }
+
     return storage;
 }
 
@@ -387,57 +286,35 @@ function getRepo(id: number): Respository {
 
 /**
  * Get FireFox form history info
- * @param paths Array of `FirefoxProfiles`
- * @param platform OS `PlatformType`
- * @param offset Starting DB offset
- * @param limit Number of records to return
+ * @param sql SQL query to running
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxFormHistory` or `ApplicationError`
  */
-export function firefoxFormhistory(paths: FirefoxProfiles[], platform: PlatformType, offset: number, limit: number): FirefoxFormHistory[] {
-    const query = `SELECT 
-                    fieldname, 
-                    value, 
-                    timesUsed, 
-                    firstUsed, 
-                    lastUsed, 
-                    guid, 
-                    source 
-                    FROM 
-                    moz_formhistory 
-                    LEFT JOIN moz_history_to_sources ON moz_history_to_sources.history_id = moz_formhistory.id 
-                    LEFT JOIN moz_sources ON moz_history_to_sources.source_id = moz_sources.id
-                    LIMIT ${limit} OFFSET ${offset}`;
-
+export function firefoxFormhistory(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxFormHistory[] {
     const values: FirefoxFormHistory[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/formhistory.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\formhistory.sqlite`;
-        }
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results}`);
+    for (const profile of profiles) {
+        const data = query(profile, "formhistory.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
 
-        for (const entry of results) {
+        for (const entry of data.rows) {
             const form: FirefoxFormHistory = {
                 timestamp_desc: "Last Searched",
                 artifact: "Form History",
                 data_type: "application:firefox:formhistory:entry",
-                datetime: unixEpochToISO(entry["lastUsed"] as bigint ?? 0),
-                message: `Form search for '${entry["value"] ?? ""}'`,
-                version: path.version,
-                path: path.full_path,
-                evidence: full_path,
-                search_term: entry["value"] as string ?? "",
-                last_used: unixEpochToISO(entry["lastUsed"] as bigint ?? 0),
-                first_used: unixEpochToISO(entry["firstUsed"] as bigint ?? 0),
-                fieldname: entry["fieldname"] as string ?? "",
-                guid: entry["guid"] as string ?? "",
-                times_used: entry["timesUsed"] as number ?? "",
-                source: entry["source"] as string ?? ""
+                datetime: unixEpochToISO(entry[ "lastUsed" ] as bigint ?? 0),
+                message: `Form search for '${entry[ "value" ] ?? ""}'`,
+                version: profile.version,
+                evidence: data.evidence,
+                search_term: entry[ "value" ] as string ?? "",
+                last_used: unixEpochToISO(entry[ "lastUsed" ] as bigint ?? 0),
+                first_used: unixEpochToISO(entry[ "firstUsed" ] as bigint ?? 0),
+                fieldname: entry[ "fieldname" ] as string ?? "",
+                guid: entry[ "guid" ] as string ?? "",
+                times_used: entry[ "timesUsed" ] as number ?? "",
+                source: entry[ "source" ] as string ?? ""
             };
             values.push(form);
         }
@@ -448,43 +325,35 @@ export function firefoxFormhistory(paths: FirefoxProfiles[], platform: PlatformT
 
 /**
  * Function to extract permissions entries
- * @param [offset=0] Starting db offset. Default is zero
- * @param [limit=100] How many records to return. Default is 100
+ * @param sql SQL query to running
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxPermissions`
  */
-export function firefoxPermissions(paths: FirefoxProfiles[], platform: PlatformType, offset: number, limit: number): FirefoxPermissions[] {
-    const query = `SELECT id, origin, type, permission, expireType, expireTime, modificationTime FROM moz_perms LIMIT ${limit} OFFSET ${offset}`;
+export function firefoxPermissions(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxPermissions[] {
     const values: FirefoxPermissions[] = [];
-
-    for (const path of paths) {
-        let full_path = `${path.full_path}/permissions.sqlite`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\permissions.sqlite`;
-        }
-        const results = querySqlite(full_path, query);
-        if (results instanceof ApplicationError) {
-            console.warn(`Failed to query ${full_path}: ${results}`);
+    for (const profile of profiles) {
+        const data = query(profile, "permissions.sqlite", sql, protocol);
+        if (data instanceof ApplicationError) {
             continue;
         }
 
-        for (const entry of results) {
+        for (const entry of data.rows) {
             const form: FirefoxPermissions = {
                 timestamp_desc: "Modified",
                 artifact: "Browser Permission",
                 data_type: "application:firefox:permissions:entry",
-                datetime: unixEpochToISO(entry["modificationTime"] as bigint ?? 0),
-                message: `Permission '${entry["type"] as string ?? ""}' granted to '${entry["origin"] as string ?? ""}'`,
-                version: path.version,
-                path: path.full_path,
-                evidence: full_path,
-                url: entry["origin"] as string ?? "",
-                type: entry["type"] as string ?? "",
-                permission_type: permissionType(entry["permission"] as number ?? 0),
-                expire_type: expireType(entry["expireType"] as number ?? 0),
-                expire_time: unixEpochToISO(entry["expireTime"] as bigint ?? 0),
-                modified: unixEpochToISO(entry["modificationTime"] as bigint ?? 0),
-                id: entry["id"] as number ?? 0,
+                datetime: unixEpochToISO(entry[ "modificationTime" ] as bigint ?? 0),
+                message: `Permission '${entry[ "type" ] as string ?? ""}' granted to '${entry[ "origin" ] as string ?? ""}'`,
+                version: profile.version,
+                evidence: data.evidence,
+                url: entry[ "origin" ] as string ?? "",
+                type: entry[ "type" ] as string ?? "",
+                permission_type: permissionType(entry[ "permission" ] as number ?? 0),
+                expire_type: expireType(entry[ "expireType" ] as number ?? 0),
+                expire_time: unixEpochToISO(entry[ "expireTime" ] as bigint ?? 0),
+                modified: unixEpochToISO(entry[ "modificationTime" ] as bigint ?? 0),
+                id: entry[ "id" ] as number ?? 0,
             };
             values.push(form);
         }
@@ -518,4 +387,43 @@ function expireType(type: number): PermissionExpire {
         case 2: return PermissionExpire.Time;
         default: return PermissionExpire.Unknown;
     }
+}
+
+/**
+ * Function to query sqlite database file
+ * @param profile `FirefoxProfiles` object
+ * @param name Name of sqlite file
+ * @param sql SQL query to execute
+ * @param protocol `AccessorProtocol` to use
+ * @returns DB rows and source database evidence or `ApplicationError`
+ */
+function query(profile: FirefoxProfiles, name: string, sql: string, protocol: AccessorProtocol): { evidence: string; rows: Record<string, unknown>[]; } | ApplicationError {
+    const file = profile.tree.file(name);
+    if (file instanceof FileError) {
+        return new ApplicationError(`SQLITE`, `could not find ${name}: ${file}`);
+    }
+    const evidence = file.meta.display_path;
+
+    if (protocol === AccessorProtocol.Host) {
+        const rows = querySqlite(file.meta.full_path, sql);
+        return rows instanceof ApplicationError ? rows : { evidence, rows };
+    }
+
+    let db = profile.database.get(name);
+    if (db === undefined) {
+        const opened = Sqlite.fromHandle(file.handle);
+        if (opened instanceof ApplicationError) {
+            console.warn(`Could not open ${name} from ${evidence}: ${opened}`);
+        }
+
+        db = opened instanceof ApplicationError ? null : opened;
+        profile.database.set(name, db);
+    }
+
+    if (db === null) {
+        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${name}`);
+    }
+
+    const rows = db.query(sql);
+    return rows instanceof ApplicationError ? rows : { evidence, rows };
 }
