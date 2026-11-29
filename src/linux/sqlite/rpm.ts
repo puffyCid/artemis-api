@@ -14,7 +14,6 @@ import {
 } from "../../nom/helpers";
 import { takeUntil } from "../../nom/parsers";
 import { unixEpochToISO } from "../../time/conversion";
-import { readFile } from "../../filesystem/files";
 import { FileError } from "../../filesystem/errors";
 import { AccessorProtocol, EntryKind, FileHandle } from "../../../types/filesystem/accessor";
 import { Accessor } from "../../filesystem/accessor";
@@ -603,7 +602,7 @@ function extractTagValue(
  */
 export function testRpmInfo(): void {
   const tag_value = "../../test_data/linux/rpm/tagvalue.raw";
-  const tag_value_data = readFile(tag_value);
+  const tag_value_data = new Accessor().readFile(tag_value);
   if (tag_value_data instanceof FileError) {
     throw tag_value_data;
   }
@@ -622,7 +621,7 @@ export function testRpmInfo(): void {
   console.info(`  Function extractTagValue ✅`);
 
   const tags = "../../test_data/linux/rpm/tags.raw";
-  const tags_data = readFile(tags);
+  const tags_data = new Accessor().readFile(tags);
   if (tags_data instanceof FileError) {
     throw tags_data;
   }
@@ -646,7 +645,7 @@ export function testRpmInfo(): void {
   console.info(`  Function parseTags ✅`);
 
   const entries = "../../test_data/linux/rpm/entries.raw";
-  const entries_data = readFile(entries);
+  const entries_data = new Accessor().readFile(entries);
   if (entries_data instanceof FileError) {
     throw entries_data;
   }

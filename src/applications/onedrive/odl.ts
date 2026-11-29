@@ -1,4 +1,4 @@
-import { Accessor, readFile } from "../../../mod";
+import { Accessor } from "../../filesystem/accessor";
 import { OneDriveLog } from "../../../types/applications/onedrive";
 import { EntryKind, FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { decompress_gzip } from "../../compression/decompress";
@@ -488,7 +488,7 @@ export function testReadOdlFiles(): void {
 
   console.info(`  Function readOdlFiles ✅`);
 
-  const data = readFile(test);
+  const data = new Accessor().readFile(test);
   if (data instanceof FileError) {
     throw data;
   }
@@ -509,7 +509,7 @@ export function testReadOdlFiles(): void {
   console.info(`  Function parseOdl ✅`);
 
   const decom_test = "../../tests/test_data/DFIRArtifactMuseum/onedrive/24.175.0830.0001/decom_data.raw";
-  const decom_data = readFile(decom_test);
+  const decom_data = new Accessor().readFile(decom_test);
   if (decom_data instanceof FileError) {
     throw data;
   }

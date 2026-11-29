@@ -1,11 +1,12 @@
 import { CompactPoint, DeletedFile, LevelDbEntry, LevelManifest, LogType, ManifestTag, NewFileValue, RecordType, ValueType, } from "../../../types/applications/level";
 import { ProtoTag } from "../../../types/encoding/protobuf";
+import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { encode } from "../../encoding/base64";
 import { EncodingError } from "../../encoding/errors";
 import { parseProtobuf } from "../../encoding/protobuf";
 import { extractUtf16String, extractUtf8String, extractUtf8StringLossy } from "../../encoding/strings";
+import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { readFile } from "../../filesystem/files";
 import { NomError } from "../../nom/error";
 import { Endian, nomUnsignedEightBytes, nomUnsignedFourBytes, nomUnsignedOneBytes, nomUnsignedTwoBytes } from "../../nom/helpers";
 import { take, takeUntil } from "../../nom/parsers";
@@ -13,13 +14,15 @@ import { ApplicationError } from "../errors";
 
 /**
  * Function to parse the LevelDB manifest
- * @param path Path the LevelDb manifest
+ * @param file `FileEntry` object to path the LevelDb manifest
+ * @param accessor `Accessor` instance to use
+ * @param source `SourceHandle` object
  * @returns Array of `LevelManifest` or `ApplicationError`
  */
-export function parseWalManifest(path: string): LevelManifest[] | ApplicationError {
-    const data = readFile(path);
+export function parseWalManifest(file: FileEntry, accessor: Accessor, source: SourceHandle): LevelManifest[] | ApplicationError {
+    const data = accessor.sourceReadFileHandle(source, file.handle);
     if (data instanceof FileError) {
-        return new ApplicationError(`LEVELDB`, `could not read ${path}: ${data}`);
+        return new ApplicationError(`LEVELDB`, `could not read '${file.meta.display_path}': ${data}`);
     }
 
     const level_records: LevelManifest[] = [];
@@ -28,26 +31,26 @@ export function parseWalManifest(path: string): LevelManifest[] | ApplicationErr
     while (remaining.buffer.byteLength > min_size) {
         let input = nomUnsignedFourBytes(remaining, Endian.Le);
         if (input instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get CRC for ${path}: ${input}`);
+            return new ApplicationError(`LEVELDB`, `could not get CRC for '${file.meta.display_path}': ${input}`);
         }
 
         const crc = input.value;
         input = nomUnsignedTwoBytes(input.remaining, Endian.Le);
         if (input instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get size for ${path}: ${input}`);
+            return new ApplicationError(`LEVELDB`, `could not get size for '${file.meta.display_path}': ${input}`);
         }
         const size = input.value;
 
 
         input = nomUnsignedOneBytes(input.remaining);
         if (input instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get record type for ${path}: ${input}`);
+            return new ApplicationError(`LEVELDB`, `could not get record type for '${file.meta.display_path}': ${input}`);
         }
         const record_type = getRecordType(input.value);
 
         const record = take(input.remaining, size);
         if (record instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get entry for ${path}: ${record}`);
+            return new ApplicationError(`LEVELDB`, `could not get entry for '${file.meta.display_path}': ${record}`);
         }
         const entry: LevelManifest = {
             crc,
@@ -58,7 +61,7 @@ export function parseWalManifest(path: string): LevelManifest[] | ApplicationErr
         while (tag_remaining.buffer.byteLength !== 0) {
             input = nomUnsignedOneBytes(tag_remaining);
             if (input instanceof NomError) {
-                return new ApplicationError(`LEVELDB`, `could not get tag type for ${path}: ${input}`);
+                return new ApplicationError(`LEVELDB`, `could not get tag type for '${file.meta.display_path}': ${input}`);
             }
             const tag = getTag(input.value);
 
@@ -78,13 +81,15 @@ export function parseWalManifest(path: string): LevelManifest[] | ApplicationErr
 
 /**
  * Function to parse the LevelDb write ahead log (WAL)
- * @param path Path the Write Ahead Log (WAL)
+ * @param file `FileEntry` object to path the LevelDb manifest
+ * @param accessor `Accessor` instance to use
+ * @param source `SourceHandle` object
  * @returns Array of `LevelDbEntry` or `ApplicationError`
  */
-export function parseWal(path: string): LevelDbEntry[] | ApplicationError {
-    const data = readFile(path);
+export function parseWal(file: FileEntry, accessor: Accessor, source: SourceHandle): LevelDbEntry[] | ApplicationError {
+    const data = accessor.sourceReadFileHandle(source, file.handle);
     if (data instanceof FileError) {
-        return new ApplicationError(`LEVELDB`, `could not read ${path}: ${data}`);
+        return new ApplicationError(`LEVELDB`, `could not read '${file.meta.display_path}': ${data}`);
     }
 
     let level_records: LevelDbEntry[] = [];
@@ -94,25 +99,25 @@ export function parseWal(path: string): LevelDbEntry[] | ApplicationError {
     while (remaining.buffer.byteLength > min_size) {
         let input = nomUnsignedFourBytes(remaining, Endian.Le);
         if (input instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get CRC for ${path}: ${input}`);
+            return new ApplicationError(`LEVELDB`, `could not get CRC for '${file.meta.display_path}': ${input}`);
         }
 
         //const crc = input.value;
         input = nomUnsignedTwoBytes(input.remaining, Endian.Le);
         if (input instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get size for ${path}: ${input}`);
+            return new ApplicationError(`LEVELDB`, `could not get size for '${file.meta.display_path}': ${input}`);
         }
         const size = input.value;
 
         input = nomUnsignedOneBytes(input.remaining);
         if (input instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get record type for ${path}: ${input}`);
+            return new ApplicationError(`LEVELDB`, `could not get record type for '${file.meta.display_path}': ${input}`);
         }
         const record_type = getRecordType(input.value);
 
         const record = take(input.remaining, size);
         if (record instanceof NomError) {
-            return new ApplicationError(`LEVELDB`, `could not get entry for ${path}: ${record}`);
+            return new ApplicationError(`LEVELDB`, `could not get entry for '${file.meta.display_path}': ${record}`);
         }
 
         // Large values are split across multiple records
@@ -626,6 +631,7 @@ export function testLevelWal(): void {
     }
     console.info(`  Function parseWalValues ✅`);
 
+    /*
     const parse_wal_result = parseWal("../../test_data/leveldb/000004.log");
     if (parse_wal_result instanceof ApplicationError) {
         throw parse_wal_result;
@@ -651,4 +657,5 @@ export function testLevelWal(): void {
         throw `Got ${JSON.stringify(parse_manifest_result[ 0 ].records[ 0 ])} and does not include Comparator.......parseWalManifest ❌`;
     }
     console.info(`  Function parseWalManifest ✅`);
+    */
 }

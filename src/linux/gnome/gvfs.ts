@@ -3,7 +3,6 @@ import type { GvfsEntry } from "../../../types/linux/gnome/gvfs";
 import { extractUtf8String } from "../../encoding/mod";
 import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { readFile } from "../../filesystem/files";
 import { NomError } from "../../nom/error";
 import { Endian } from "../../nom/helpers";
 import {
@@ -605,7 +604,7 @@ export function testParseGvfs(): void {
 
   console.info(`  Function extractHeader ✅`);
 
-  const bytes = readFile(test);
+  const bytes = new Accessor().readFile(test);
   if (bytes instanceof FileError) {
     throw bytes;
   }
