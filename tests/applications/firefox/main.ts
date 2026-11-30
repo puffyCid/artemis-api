@@ -4,7 +4,7 @@ import { testFirefoxJsonFiles } from "../../test";
 function main() {
     console.log('Running Firefox tests....');
     console.log(' Starting live test....');
-    const client = new FireFox(PlatformType.Windows);
+    const client = new FireFox();
     const out: Output = {
         name: "firefox_test",
         directory: "./tmp",

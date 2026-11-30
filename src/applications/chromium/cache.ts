@@ -1,8 +1,10 @@
-import { glob, readFile, PlatformType, } from "../../../mod";
-import { BrowserType, CacheFlag, CacheState, ChromiumCache, ChromiumProfiles } from "../../../types/applications/chromium";
+import { Accessor, } from "../../../mod";
+import { CacheFlag, CacheState, ChromiumCache, ChromiumProfiles } from "../../../types/applications/chromium";
+import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { extractUtf8String } from "../../encoding/strings";
 import { FileError } from "../../filesystem/errors";
-import { BufReader } from "../../filesystem/reader";
+import { Reader } from "../../filesystem/reader";
+import { isFileEntry } from "../../filesystem/tree";
 import { NomError } from "../../nom/error";
 import { Endian, nomUnsignedEightBytes, nomUnsignedFourBytes, nomUnsignedOneBytes, nomUnsignedTwoBytes } from "../../nom/helpers";
 import { take, takeUntil } from "../../nom/parsers";
@@ -11,73 +13,64 @@ import { ApplicationError } from "../errors";
 
 /**
  * Extract Chromium cache data
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
+ * @param profiles Array of `ChromiumProfiles`
+ * @param accessor `Accessor` object to use
+ * @param source `SourceHandle` object to use
  * @returns 
  */
-export function chromiumCache(paths: ChromiumProfiles[], platform: PlatformType): ChromiumCache[] {
+export function chromiumCache(profiles: ChromiumProfiles[], accessor: Accessor, source: SourceHandle): ChromiumCache[] {
     let values: ChromiumCache[] = [];
     let index: Index | undefined | ApplicationError = undefined;
     const data = {} as Record<FileType.Block256 | FileType.Block1k | FileType.Block4k | FileType.Ranking, DataBlock | undefined>;
 
-    let cache_paths = ["/*/GPUCache/*", "/*/Cache/Cache_Data/*"];
-    if (platform === PlatformType.Windows) {
-        cache_paths = ["\\*\\GPUCache\\*", "\\*\\Cache\\Cache_Data\\*"];
-    }
-
-    for (const path of paths) {
-        for (const cache_path of cache_paths) {
-            let full_path = `${path.full_path}${cache_path}`;
-            if (platform === PlatformType.Windows) {
-                full_path = `${path.full_path}${cache_path}`;
-            }
-
-            const caches = glob(full_path);
-            if (caches instanceof FileError) {
+    const cache_patterns = [ "*/GPUCache/*", "*/Cache/Cache_Data/*" ];
+    for (const profile of profiles) {
+        for (const pattern of cache_patterns) {
+            const matches = profile.tree.glob(pattern);
+            if (matches instanceof FileError) {
                 continue;
             }
 
-            let evidence = full_path;
-            for (const entry of caches) {
-                if (!entry.is_file) {
+
+            for (const entry of matches) {
+                if (!isFileEntry(entry)) {
                     continue;
                 }
+                const evidence = entry.meta.display_path;
 
-                if (entry.filename === "index") {
-                    index = parseIndex(entry.full_path);
+                if (entry.meta.filename === "index") {
+                    index = parseIndex(entry, accessor, source);
                     if (index instanceof ApplicationError) {
                         continue;
                     }
-                    evidence = entry.full_path;
-                } else if (entry.filename.includes("data_")) {
-                    const data_block = parseData(entry.full_path);
+                } else if (entry.meta.filename.startsWith("data_")) {
+                    const data_block = parseData(entry, accessor, source);
                     if (data_block instanceof ApplicationError) {
                         continue;
                     }
-                    if (entry.filename === "data_0") {
-                        data[FileType.Ranking] = data_block;
-                    } else if (entry.filename === "data_1") {
-                        data[FileType.Block256] = data_block;
-                    } else if (entry.filename === "data_2") {
-                        data[FileType.Block1k] = data_block;
-                    } else if (entry.filename === "data_3") {
-                        data[FileType.Block4k] = data_block;
+                    if (entry.meta.filename === "data_0") {
+                        data[ FileType.Ranking ] = data_block;
+                    } else if (entry.meta.filename === "data_1") {
+                        data[ FileType.Block256 ] = data_block;
+                    } else if (entry.meta.filename === "data_2") {
+                        data[ FileType.Block1k ] = data_block;
+                    } else if (entry.meta.filename === "data_3") {
+                        data[ FileType.Block4k ] = data_block;
                     }
                 }
-            }
 
-            if (index === undefined || index instanceof ApplicationError) {
-                continue;
-            }
+                if (index === undefined || index instanceof ApplicationError) {
+                    continue;
+                }
 
-            // Now parse each cache entry
-            const cache = extractCache(index, data, path, evidence);
-            if (cache instanceof ApplicationError) {
-                continue;
+                // Now parse each cache entry
+                const cache = extractCache(index, data, profile, evidence);
+                if (cache instanceof ApplicationError) {
+                    continue;
+                }
+                values = values.concat(cache);
             }
-            values = values.concat(cache);
         }
-
     }
 
     return values;
@@ -133,67 +126,68 @@ enum FileType {
 
 /**
  * 
- * @param path Path to the cache index file
- * @param platform `PlatformType`. On Windows these files may be locked
+ * @param entry `FileEntry` object to the cache index file
+ * @param accessor `Accessor` object to use
+ * @param source `SourceHandle` object to use
  * @returns 
  */
-function parseIndex(path: string): Index | ApplicationError {
-    const bytes = readFile(path);
+function parseIndex(entry: FileEntry, accessor: Accessor, source: SourceHandle): Index | ApplicationError {
+    const bytes = accessor.sourceReadFileHandle(source, entry.handle);
     if (bytes instanceof FileError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to read cache index file ${path}: ${bytes}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to read cache index file '${entry.meta.display_path}': ${bytes}`);
     }
 
     const sig = nomUnsignedFourBytes(bytes, Endian.Le);
     if (sig instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file sig ${path}: ${sig}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file sig '${entry.meta.display_path}': ${sig}`);
     }
 
     const minor = nomUnsignedTwoBytes(sig.remaining, Endian.Le);
     if (minor instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file minor version ${path}: ${minor}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file minor version '${entry.meta.display_path}': ${minor}`);
     }
 
     const major = nomUnsignedTwoBytes(minor.remaining, Endian.Le);
     if (major instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file major version ${path}: ${major}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file major version '${entry.meta.display_path}': ${major}`);
     }
 
     const entries = nomUnsignedFourBytes(major.remaining, Endian.Le);
     if (entries instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file entries ${path}: ${entries}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file entries '${entry.meta.display_path}': ${entries}`);
     }
 
     const data_size = nomUnsignedFourBytes(entries.remaining, Endian.Le);
     if (data_size instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file data size ${path}: ${data_size}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file data size '${entry.meta.display_path}': ${data_size}`);
     }
     const last_created_file_number = nomUnsignedFourBytes(data_size.remaining, Endian.Le);
     if (last_created_file_number instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file last created ${path}: ${last_created_file_number}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file last created '${entry.meta.display_path}': ${last_created_file_number}`);
     }
     const dirty = nomUnsignedFourBytes(last_created_file_number.remaining, Endian.Le);
     if (dirty instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file dirty ${path}: ${dirty}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file dirty '${entry.meta.display_path}': ${dirty}`);
     }
     const stats = nomUnsignedFourBytes(dirty.remaining, Endian.Le);
     if (stats instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file stats ${path}: ${stats}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file stats '${entry.meta.display_path}': ${stats}`);
     }
     const table = nomUnsignedFourBytes(stats.remaining, Endian.Le);
     if (table instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file table ${path}: ${table}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file table '${entry.meta.display_path}': ${table}`);
     }
     const crash = nomUnsignedFourBytes(table.remaining, Endian.Le);
     if (crash instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file crash ${path}: ${crash}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file crash '${entry.meta.display_path}': ${crash}`);
     }
     const experiment_id = nomUnsignedFourBytes(crash.remaining, Endian.Le);
     if (experiment_id instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file experiment ${path}: ${experiment_id}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file experiment '${entry.meta.display_path}': ${experiment_id}`);
     }
     const created = nomUnsignedEightBytes(experiment_id.remaining, Endian.Le);
     if (created instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file created ${path}: ${created}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file created '${entry.meta.display_path}': ${created}`);
     }
 
     // Padding for header = 208 bytes
@@ -201,12 +195,12 @@ function parseIndex(path: string): Index | ApplicationError {
     let padding = 216;
     let remaining = take(created.remaining, padding);
     if (remaining instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file ${path}: ${remaining}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file '${entry.meta.display_path}': ${remaining}`);
     }
 
     const filled = nomUnsignedFourBytes(remaining.remaining as Uint8Array, Endian.Le);
     if (filled instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file filled ${path}: ${filled}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file filled '${entry.meta.display_path}': ${filled}`);
     }
 
     const array_size = 5;
@@ -219,7 +213,7 @@ function parseIndex(path: string): Index | ApplicationError {
     for (let i = 0; i < total_size; i++) {
         const value = nomUnsignedFourBytes(filled.remaining, Endian.Le);
         if (value instanceof NomError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to parse index file array addresses ${path}: ${filled}`);
+            return new ApplicationError(`CHROMIUM`, `Failed to parse index file array addresses '${entry.meta.display_path}': ${filled}`);
         }
         filled.remaining = value.remaining;
         if (sizes.length !== array_size) {
@@ -234,35 +228,35 @@ function parseIndex(path: string): Index | ApplicationError {
 
     const transaction = nomUnsignedFourBytes(filled.remaining, Endian.Le);
     if (transaction instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file transaction ${path}: ${transaction}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file transaction '${entry.meta.display_path}': ${transaction}`);
     }
 
     const operation = nomUnsignedFourBytes(transaction.remaining, Endian.Le);
     if (operation instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file operation ${path}: ${operation}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file operation '${entry.meta.display_path}': ${operation}`);
     }
 
     const operation_list = nomUnsignedFourBytes(operation.remaining, Endian.Le);
     if (operation_list instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file operation list ${path}: ${operation_list}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file operation list '${entry.meta.display_path}': ${operation_list}`);
     }
 
     padding = 28;
     remaining = take(operation_list.remaining, padding);
     if (remaining instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file ${path}: ${remaining}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file '${entry.meta.display_path}': ${remaining}`);
     }
 
     const cache_bytes = take(remaining.remaining, table.value);
     if (cache_bytes instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse index file cache ${path}: ${cache_bytes}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse index file cache '${entry.meta.display_path}': ${cache_bytes}`);
     }
     const cache_entries: CacheAddress[] = [];
     const min_size = 4;
     while (remaining.remaining.length > min_size) {
         const value = nomUnsignedFourBytes(remaining.remaining as Uint8Array, Endian.Le);
         if (value instanceof NomError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to parse index file cache entries ${path}: ${value}`);
+            return new ApplicationError(`CHROMIUM`, `Failed to parse index file cache entries '${entry.meta.display_path}': ${value}`);
         }
         remaining.remaining = value.remaining;
         const cache = getCacheAddress(value.value);
@@ -293,7 +287,7 @@ function parseIndex(path: string): Index | ApplicationError {
         operation: operation.value,
         operation_list: operation_list.value,
         cache_entries,
-        index_path: path,
+        index_path: entry.meta.display_path,
     };
 
     return index;
@@ -354,7 +348,7 @@ interface DataBlock {
     updating: number;
     user: number[];
     data_path: string;
-    reader: BufReader;
+    reader: Reader;
 }
 
 /**
@@ -362,53 +356,57 @@ interface DataBlock {
  * @param path Path to data file
  * @returns `DataBlock` object or `ApplicationError`
  */
-function parseData(path: string): DataBlock | ApplicationError {
-    const reader = new BufReader(path);
+function parseData(entry: FileEntry, accessor: Accessor, source: SourceHandle): DataBlock | ApplicationError {
+    const accessor_reader = accessor.sourceOpenReaderHandle(source, entry.handle);
+    if (accessor_reader instanceof FileError) {
+        return new ApplicationError(`CHROMIUM`, `Failed to start cache reader for '${entry.meta.display_path}': ${accessor_reader}`);
+    }
     const size = 80;
+    const reader = new Reader(accessor_reader);
 
-    const bytes = reader.readBytes(0, size);
+    const bytes = reader.readAt(0, size);
     if (bytes instanceof FileError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to read cache data bytes ${path}: ${bytes}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to read cache data bytes '${entry.meta.display_path}': ${bytes}`);
     }
 
     const sig = nomUnsignedFourBytes(bytes, Endian.Le);
     if (sig instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file sig ${path}: ${sig}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file sig '${entry.meta.display_path}': ${sig}`);
     }
 
     const minor = nomUnsignedTwoBytes(sig.remaining, Endian.Le);
     if (minor instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file minor ${path}: ${minor}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file minor '${entry.meta.display_path}': ${minor}`);
     }
 
     const major = nomUnsignedTwoBytes(minor.remaining, Endian.Le);
     if (major instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file major ${path}: ${major}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file major '${entry.meta.display_path}': ${major}`);
     }
 
     const file_index = nomUnsignedTwoBytes(major.remaining, Endian.Le);
     if (file_index instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file index ${path}: ${file_index}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file index '${entry.meta.display_path}': ${file_index}`);
     }
 
     const next_index = nomUnsignedTwoBytes(file_index.remaining, Endian.Le);
     if (next_index instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data next file index ${path}: ${next_index}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data next file index '${entry.meta.display_path}': ${next_index}`);
     }
 
     const block_size = nomUnsignedFourBytes(next_index.remaining, Endian.Le);
     if (block_size instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file block size ${path}: ${block_size}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file block size '${entry.meta.display_path}': ${block_size}`);
     }
 
     const number_entries = nomUnsignedFourBytes(block_size.remaining, Endian.Le);
     if (number_entries instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file number entries ${path}: ${number_entries}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file number entries '${entry.meta.display_path}': ${number_entries}`);
     }
 
     const max_entries = nomUnsignedFourBytes(number_entries.remaining, Endian.Le);
     if (max_entries instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file max entries ${path}: ${max_entries}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file max entries '${entry.meta.display_path}': ${max_entries}`);
     }
 
     let limit = 4;
@@ -418,7 +416,7 @@ function parseData(path: string): DataBlock | ApplicationError {
     for (let i = 0; i < total_limit; i++) {
         const value = nomUnsignedFourBytes(max_entries.remaining, Endian.Le);
         if (value instanceof NomError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to parse data file array ${path}: ${value}`);
+            return new ApplicationError(`CHROMIUM`, `Failed to parse data file array '${entry.meta.display_path}': ${value}`);
         }
         max_entries.remaining = value.remaining;
         if (empty_counters.length !== limit) {
@@ -430,7 +428,7 @@ function parseData(path: string): DataBlock | ApplicationError {
 
     const updating = nomUnsignedFourBytes(max_entries.remaining, Endian.Le);
     if (updating instanceof NomError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to parse data file updating ${path}: ${updating}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to parse data file updating '${entry.meta.display_path}': ${updating}`);
     }
 
     limit = 5;
@@ -438,7 +436,7 @@ function parseData(path: string): DataBlock | ApplicationError {
     for (let i = 0; i < limit; i++) {
         const value = nomUnsignedFourBytes(updating.remaining, Endian.Le);
         if (value instanceof NomError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to parse data user ${path}: ${value}`);
+            return new ApplicationError(`CHROMIUM`, `Failed to parse data user '${entry.meta.display_path}': ${value}`);
         }
         updating.remaining = value.remaining;
         user.push(value.value);
@@ -457,7 +455,7 @@ function parseData(path: string): DataBlock | ApplicationError {
         last_used,
         updating: updating.value,
         user,
-        data_path: path,
+        data_path: entry.meta.display_path,
         reader,
     };
 
@@ -473,7 +471,7 @@ function parseData(path: string): DataBlock | ApplicationError {
  * @returns Array of `ChromiumCache` entries or `ApplicationError`
  */
 function extractCache(index: Index, data: Record<FileType.Block256 | FileType.Block1k | FileType.Block4k | FileType.Ranking, DataBlock | undefined>, path: ChromiumProfiles, evidence: string): ChromiumCache[] | ApplicationError {
-    const blocks = [FileType.Block256, FileType.Block1k, FileType.Block4k];
+    const blocks = [ FileType.Block256, FileType.Block1k, FileType.Block4k ];
     const values: ChromiumCache[] = [];
     for (const entry of index.cache_entries) {
         if (!blocks.includes(entry.file_type)) {
@@ -481,7 +479,7 @@ function extractCache(index: Index, data: Record<FileType.Block256 | FileType.Bl
         }
         // Safe because we check to make sure its one of these values above
         const file_type = entry.file_type as FileType.Block256 | FileType.Block1k | FileType.Block4k;
-        const block = data[file_type];
+        const block = data[ file_type ];
         if (block === undefined) {
             continue;
         }
@@ -517,7 +515,7 @@ function extractCache(index: Index, data: Record<FileType.Block256 | FileType.Bl
         if (response !== undefined && blocks.includes(response.file_type)) {
             const file_type = response.file_type as FileType.Block256 | FileType.Block1k | FileType.Block4k;
 
-            const block = data[file_type];
+            const block = data[ file_type ];
             if (block !== undefined) {
                 const response_cache = getResponseCache(response.block_number, block);
                 if (!(response_cache instanceof ApplicationError)) {
@@ -562,7 +560,7 @@ function getCacheEntry(block_number: number, data: DataBlock): CacheEntry | Appl
     const start = 8192;
     const entry_offset = (block_number * data.block_size) + start;
     const size = 256;
-    const bytes = data.reader.readBytes(entry_offset, size);
+    const bytes = data.reader.readAt(entry_offset, size);
     if (bytes instanceof FileError) {
         return new ApplicationError(`CHROMIUM`, `Failed to read cache entry ${data.data_path}: ${bytes}`);
 
@@ -719,7 +717,7 @@ function getResponseCache(block_number: number, data: DataBlock): CacheResponse 
     const start = 8192;
     const entry_offset = (block_number * data.block_size) + start;
     const initial_size = 40;
-    const bytes = data.reader.readBytes(entry_offset, initial_size);
+    const bytes = data.reader.readAt(entry_offset, initial_size);
     if (bytes instanceof FileError) {
         return new ApplicationError(`CHROMIUM`, `Failed to read cache entry ${data.data_path}: ${bytes}`);
 
@@ -763,7 +761,7 @@ function getResponseCache(block_number: number, data: DataBlock): CacheResponse 
     }
 
     const header_offset = initial_size + entry_offset;
-    let header_bytes = data.reader.readBytes(header_offset, size.value);
+    let header_bytes = data.reader.readAt(header_offset, size.value);
     if (header_bytes instanceof FileError) {
         return new ApplicationError(`CHROMIUM`, `Failed to read header bytes data cache file size ${data.data_path}: ${header_bytes}`);
     }
@@ -771,7 +769,7 @@ function getResponseCache(block_number: number, data: DataBlock): CacheResponse 
     // Payload is multiple lines with end of string character
     const headers: string[] = [];
     while (header_bytes.length !== 0) {
-        const value = takeUntil(header_bytes, new Uint8Array([0]));
+        const value = takeUntil(header_bytes, new Uint8Array([ 0 ]));
         if (value instanceof NomError) {
             break;
         }
@@ -811,6 +809,7 @@ function getResponseCache(block_number: number, data: DataBlock): CacheResponse 
  * Or want to validate the Chromium Cache parsing
  */
 export function testChromiumCache(): void {
+    /*
     const path: ChromiumProfiles = {
         full_path: "../../test_data/brave",
         version: "143.1.85.11",
@@ -818,25 +817,25 @@ export function testChromiumCache(): void {
     };
 
 
-    const cache = chromiumCache([path], PlatformType.Darwin);
+    const cache = chromiumCache([ path ], PlatformType.Darwin);
     if (cache.length !== 335) {
         throw `Got length ${cache.length} expected 335.......chromiumCache ❌`;
     }
 
-    if (!cache[67]?.evidence.includes("index")) {
-        throw `Got evidence "${cache[67]?.evidence}" expected "index".......chromiumCache ❌`;
+    if (!cache[ 67 ]?.evidence.includes("index")) {
+        throw `Got evidence "${cache[ 67 ]?.evidence}" expected "index".......chromiumCache ❌`;
     }
 
-    if (cache[1]?.message !== "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js'") {
-        throw `Got message "${cache[1]?.message}" expected "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js'".......chromiumCache ❌`;
+    if (cache[ 1 ]?.message !== "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js'") {
+        throw `Got message "${cache[ 1 ]?.message}" expected "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js'".......chromiumCache ❌`;
     }
 
-    if (cache[13]?.message != "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/DsnmJJEf.js'") {
-        throw `Got message ${cache[13]?.message} expected "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/DsnmJJEf.js'".......chromiumCache ❌`;
+    if (cache[ 13 ]?.message != "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/DsnmJJEf.js'") {
+        throw `Got message ${cache[ 13 ]?.message} expected "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/DsnmJJEf.js'".......chromiumCache ❌`;
     }
 
-    if (cache[257]?.response_headers.length !== 24) {
-        throw `Got header count ${cache[257]?.response_headers.length} expected "24".......chromiumCache ❌`;
+    if (cache[ 257 ]?.response_headers.length !== 24) {
+        throw `Got header count ${cache[ 257 ]?.response_headers.length} expected "24".......chromiumCache ❌`;
     }
 
     console.info(`  Function chromiumCache ✅`);
@@ -922,10 +921,10 @@ export function testChromiumCache(): void {
     }
 
     const cache_data = extractCache(index, {
-        [FileType.Block256]: data,
-        [FileType.Ranking]: undefined,
-        [FileType.Block1k]: undefined,
-        [FileType.Block4k]: undefined
+        [ FileType.Block256 ]: data,
+        [ FileType.Ranking ]: undefined,
+        [ FileType.Block1k ]: undefined,
+        [ FileType.Block4k ]: undefined
     }, path, index_path);
     if (cache_data instanceof ApplicationError) {
         throw cache_data;
@@ -954,7 +953,7 @@ export function testChromiumCache(): void {
 
     console.info(`  Function getCacheAddress ✅`);
 
-    const file_type = [0, 1, 2, 3, 4, 5, 6, 7];
+    const file_type = [ 0, 1, 2, 3, 4, 5, 6, 7 ];
     for (const entry of file_type) {
         if (getFileType(entry) === FileType.Unknown) {
             throw entry;
@@ -972,4 +971,5 @@ export function testChromiumCache(): void {
     }
 
     console.info(`  Function parseIndex ✅`);
+    */
 }

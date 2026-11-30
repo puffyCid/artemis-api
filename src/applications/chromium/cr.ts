@@ -21,12 +21,12 @@ import { chromiumAutofill, chromiumCookies, chromiumDips, chromiumDownloads, chr
  * Since many browsers are based on Chromium we can extend this class and reuse most of the parsers
  */
 export class Chromium {
-    private profiles: ChromiumProfiles[] = [];
-    private protocol: AccessorProtocol = AccessorProtocol.Host;
-    private accessor = new Accessor();
-    private source: SourceHandle | FileError;
+    protected readonly profiles: ChromiumProfiles[] = [];
+    protected readonly protocol: AccessorProtocol = AccessorProtocol.Host;
+    protected readonly accessor = new Accessor();
+    protected readonly source: SourceHandle | FileError;
     private browser: BrowserType = BrowserType.CHROMIUM;
-    private unfold: boolean;
+    protected readonly unfold: boolean;
 
     /**
      * Construct a `Chromium` object that can be used to parse browser data
@@ -84,7 +84,7 @@ export class Chromium {
      * @returns Array of `ChromiumHistory`
      */
     public history(offset = 0, limit = 100): ChromiumHistory[] {
-        const query = `SELECT 
+        const sql = `SELECT 
                   urls.id AS id, 
                   urls.url AS url, 
                   title, 
@@ -100,8 +100,8 @@ export class Chromium {
                   opener_visit 
                 FROM 
                   urls 
-                  JOIN visits ON urls.id = visits.url LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumHistory(this.paths, this.platform, this.unfold, query);
+                JOIN visits ON urls.id = visits.url LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumHistory(sql, this.unfold, this.protocol, this.profiles);
     }
 
     /**
@@ -111,7 +111,7 @@ export class Chromium {
      * @returns Array of browser history
      */
     public downloads(offset = 0, limit = 100): ChromiumDownloads[] {
-        const query = `SELECT 
+        const sql = `SELECT 
                       downloads.id AS downloads_id, 
                       guid, 
                       current_path, 
@@ -143,8 +143,8 @@ export class Chromium {
                       url 
                     FROM 
                       downloads 
-                      JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumDownloads(this.paths, this.platform, query);
+                    JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumDownloads(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -154,8 +154,8 @@ export class Chromium {
      * @returns Array of `ChromiumCookies`
      */
     public cookies(offset = 0, limit = 100): ChromiumCookies[] {
-        const query = `SELECT * FROM cookies LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumCookies(this.paths, this.platform, query);
+        const sql = `SELECT * FROM cookies LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumCookies(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -165,8 +165,8 @@ export class Chromium {
      * @returns Array of `ChromiumAutofill` 
      */
     public autofill(offset = 0, limit = 100): ChromiumAutofill[] {
-        const query = `SELECT name, value, date_created, date_last_used, count, value_lower from autofill LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumAutofill(this.paths, this.platform, query);
+        const sql = `SELECT name, value, date_created, date_last_used, count, value_lower from autofill LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumAutofill(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -176,8 +176,8 @@ export class Chromium {
      * @returns Array of `ChromiumFavicons` 
      */
     public favicons(offset = 0, limit = 100): ChromiumFavicons[] {
-        const query = `SELECT url, last_updated, page_url FROM favicons JOIN favicon_bitmaps ON favicons.id = favicon_bitmaps.id JOIN icon_mapping ON icon_mapping.icon_id = favicons.id LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumFavicons(this.paths, this.platform, query);
+        const sql = `SELECT url, last_updated, page_url FROM favicons JOIN favicon_bitmaps ON favicons.id = favicon_bitmaps.id JOIN icon_mapping ON icon_mapping.icon_id = favicons.id LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumFavicons(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -187,8 +187,8 @@ export class Chromium {
      * @returns Array of `ChromiumShortcuts` 
      */
     public shortcuts(offset = 0, limit = 100): ChromiumShortcuts[] {
-        const query = `SELECT id, text, fill_into_edit, url, contents, description, type, keyword, last_access_time FROM omni_box_shortcuts LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumShortcuts(this.paths, this.platform, query);
+        const sql = `SELECT id, text, fill_into_edit, url, contents, description, type, keyword, last_access_time FROM omni_box_shortcuts LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumShortcuts(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -198,8 +198,8 @@ export class Chromium {
      * @returns Array of `ChromiumLogins` 
      */
     public logins(offset = 0, limit = 100): ChromiumLogins[] {
-        const query = `SELECT * from logins LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumLogins(this.paths, this.platform, query);
+        const sql = `SELECT * from logins LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumLogins(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -209,8 +209,8 @@ export class Chromium {
      * @returns Array of `ChromiumDips` 
      */
     public dips(offset = 0, limit = 100): ChromiumDips[] {
-        const query = `SELECT * from bounces LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumDips(this.paths, this.platform, query);
+        const sql = `SELECT * from bounces LIMIT ${limit} OFFSET ${offset}`;
+        return chromiumDips(sql, this.protocol, this.profiles);
     }
 
     /**
@@ -218,7 +218,7 @@ export class Chromium {
      * @returns Array of parsed extensions
      */
     public extensions(): Extension[] {
-        return chromiumExtensions(this.paths, this.platform);
+        return chromiumExtensions(this.profiles);
     }
 
     /**
@@ -226,7 +226,7 @@ export class Chromium {
      * @returns Array of `Preferences` for each user
      */
     public preferences(): Preferences[] {
-        return chromiumPreferences(this.paths, this.platform);
+        return chromiumPreferences(this.profiles);
     }
 
     /**
@@ -234,7 +234,7 @@ export class Chromium {
      * @returns Array of `ChromiumBookmarks` for each user
      */
     public bookmarks(): ChromiumBookmarks[] {
-        return chromiumBookmarks(this.paths, this.platform);
+        return chromiumBookmarks(this.profiles);
     }
 
     /**
@@ -242,7 +242,10 @@ export class Chromium {
      * @returns Array of `ChromiumLocalStorage` for each user
      */
     public localStorage(): ChromiumLocalStorage[] {
-        return chromiumLocalStorage(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+        return chromiumLocalStorage(this.profiles, this.accessor, this.source);
     }
 
     /**
@@ -250,11 +253,17 @@ export class Chromium {
      * @returns Array of `ChromiumSession` for each user
      */
     public sessions(): ChromiumSession[] {
-        return chromiumSessions(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+        return chromiumSessions(this.profiles, this.accessor, this.source);
     }
 
     public cache(): ChromiumCache[] {
-        return chromiumCache(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+        return chromiumCache(this.profiles, this.accessor, this.source);
     }
 
     /**

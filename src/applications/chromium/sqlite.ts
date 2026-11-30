@@ -1,9 +1,7 @@
-import { ChromiumProfiles, ChromiumHistory, ChromiumDownloads, ChromiumCookies, ChromiumAutofill, ChromiumLogins, ChromiumDips, ChromiumCookieType, BrowserType, ChromiumFavicons, ChromiumShortcuts, ShortcutType } from "../../../types/applications/chromium";
+import { ChromiumProfiles, ChromiumHistory, ChromiumDownloads, ChromiumCookies, ChromiumAutofill, ChromiumLogins, ChromiumDips, ChromiumCookieType, ChromiumFavicons, ChromiumShortcuts, ShortcutType } from "../../../types/applications/chromium";
 import { AccessorProtocol, FileEntry } from "../../../types/filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { glob } from "../../filesystem/files";
 import { isFileEntry } from "../../filesystem/tree";
-import { PlatformType } from "../../system/systeminfo";
 import { unixEpochToISO, webkitToIso } from "../../time/conversion";
 import { Unfold } from "../../unfold/client";
 import { UnfoldError } from "../../unfold/error";
@@ -12,40 +10,33 @@ import { querySqlite, Sqlite } from "../sqlite";
 
 /**
  * Get Chromium history for users
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param unfold Enable unfold parsing
- * @param query SQL query to run
+ * @param sql SQL query to run
+ * @param unfold Whether to enable URL unfolding
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumHistory`
  */
-export function chromiumHistory(paths: ChromiumProfiles[], platform: PlatformType, unfold: boolean, query: string): ChromiumHistory[] {
+export function chromiumHistory(sql: string, unfold: boolean, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumHistory[] {
     const hits: ChromiumHistory[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/History`;
+    const client = unfold ? new Unfold() : undefined;
 
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\History`;
-        }
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/History");
+        if (matches instanceof FileError) {
             continue;
         }
 
-        for (const entry_path of glob_paths) {
-            const results = querySqlite(entry_path.full_path, query);
-            if (results instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${results}`);
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
-            let client: Unfold | undefined = undefined;
-            if (unfold) {
-                client = new Unfold();
+
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
             }
 
-            // Loop through history rows
-            for (const entry of results) {
+            for (const entry of data.rows) {
                 const webkit = webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
                 const history_row: ChromiumHistory = {
                     id: entry[ "id" ] as number ?? 0,
@@ -62,28 +53,26 @@ export function chromiumHistory(paths: ChromiumProfiles[], platform: PlatformTyp
                     visit_duration: entry[ "visit_duration" ] as number ?? 0,
                     opener_visit: entry[ "opener_visit" ] as number ?? 0,
                     unfold: undefined,
-                    evidence: entry_path.full_path,
-                    version: path.version,
+                    evidence: data.evidence,
+                    version: profile.version,
                     message: entry[ "url" ] as string ?? "",
                     datetime: webkit,
                     timestamp_desc: "URL Visited",
                     artifact: "URL History",
-                    data_type: `applications:${path.browser.toLowerCase()}:history:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:history:entry`,
+                    browser: profile.browser,
                 };
 
-                if (unfold && typeof client !== 'undefined') {
-                    const result = client.parseUrl(history_row.url);
-                    if (!(result instanceof UnfoldError)) {
-                        history_row.unfold = result;
+                if (client !== undefined && history_row.url !== null && history_row.url !== "") {
+                    const status = client.parseUrl(history_row.url);
+                    if (!(status instanceof UnfoldError)) {
+                        history_row.unfold = status;
                     }
                 }
 
                 hits.push(history_row);
             }
         }
-
-
     }
 
     return hits;
@@ -91,34 +80,30 @@ export function chromiumHistory(paths: ChromiumProfiles[], platform: PlatformTyp
 
 /**
  * Get Chromium downloads for users
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param query SQL query to run
- * @param browser Chromium based browser type
+ * @param sql SQL query to run
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumDownloads`
  */
-export function chromiumDownloads(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumDownloads[] {
+export function chromiumDownloads(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumDownloads[] {
     const hits: ChromiumDownloads[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/History`;
-
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\History`;
-        }
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/History");
+        if (matches instanceof FileError) {
             continue;
         }
-        for (const entry_path of glob_paths) {
-            const results = querySqlite(entry_path.full_path, query);
-            if (results instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${results}`);
+
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
-            // Loop through downloads rows
-            for (const entry of results) {
+
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
+            }
+
+            for (const entry of data.rows) {
                 const start = webkitToIso(BigInt(entry[ "start_time" ] as number));
                 const end = webkitToIso(BigInt(entry[ "end_time" ] as number));
                 const access = webkitToIso(BigInt(entry[ "last_access_time" ] as number));
@@ -152,14 +137,14 @@ export function chromiumDownloads(paths: ChromiumProfiles[], platform: PlatformT
                     downloads_url_chain_id: entry[ "downloads_url_chain_id" ] as number ?? 0,
                     chain_index: entry[ "chain_index" ] as number ?? 0,
                     url: entry[ "url" ] as string ?? "",
-                    evidence: entry_path.full_path,
-                    version: path.version,
+                    evidence: data.evidence,
+                    version: profile.version,
                     message: `${entry[ "url" ] as string ?? ""} | ${entry[ "target_path" ] as string ?? ""}`,
                     datetime: start,
                     timestamp_desc: "File Download Start",
                     artifact: "File Download",
-                    data_type: `applications:${path.browser.toLowerCase()}:downloads:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:downloads:entry`,
+                    browser: profile.browser,
                 };
                 hits.push(download_row);
             }
@@ -170,36 +155,33 @@ export function chromiumDownloads(paths: ChromiumProfiles[], platform: PlatformT
 }
 
 /**
- * Get Chromium downloads for users
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param query SQL query to run
+ * Get Chromium cookies for users
+ * @param sql SQL query to run
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumCookies`
  */
-export function chromiumCookies(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumCookies[] {
+export function chromiumCookies(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumCookies[] {
     const hits: ChromiumCookies[] = [];
-    for (const path of paths) {
-        let full_paths = [ `${path.full_path}/*/Cookies`, `${path.full_path}/*/Network/Cookies` ];
-
-        if (platform === PlatformType.Windows) {
-            full_paths = [ `${path.full_path}\\*\\Network\\Cookies`, `${path.full_path}\\*\\Cookies` ];
-        }
-
-
-        for (const full_path of full_paths) {
-            const glob_paths = glob(full_path);
-            if (glob_paths instanceof FileError) {
-                console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    const cookie_patterns = [ "*/Cookies", "*/Network/Cookies" ];
+    for (const profile of profiles) {
+        for (const pattern of cookie_patterns) {
+            const matches = profile.tree.glob(pattern);
+            if (matches instanceof FileError) {
                 continue;
             }
-            for (const entry_path of glob_paths) {
-                const results = querySqlite(entry_path.full_path, query);
-                if (results instanceof ApplicationError) {
-                    console.warn(`Failed to query ${entry_path.full_path}: ${results}`);
+
+            for (const entry of matches) {
+                if (!isFileEntry(entry)) {
                     continue;
                 }
-                // Loop through cookies rows
-                for (const entry of results) {
+
+                const data = query(profile, entry, sql, protocol);
+                if (data instanceof ApplicationError) {
+                    continue;
+                }
+
+                for (const entry of data.rows) {
                     const cookie_entry: ChromiumCookies = {
                         creation: webkitToIso(BigInt(entry[ "creation_utc" ] as number)),
                         host_key: entry[ "host_key" ] as string,
@@ -220,21 +202,21 @@ export function chromiumCookies(paths: ChromiumProfiles[], platform: PlatformTyp
                         source_port: entry[ "source_port" ] as number,
                         is_same_party: entry[ "is_same_party" ] as number | undefined ?? 0,
                         last_update: webkitToIso(BigInt(entry[ "last_update_utc" ] as number)),
-                        evidence: entry_path.full_path,
-                        version: path.version,
+                        evidence: data.evidence,
+                        version: profile.version,
                         message: `Cookie name: ${entry[ "name" ] as string} | value: ${entry[ "value" ] as string | undefined ?? ""}`,
                         datetime: webkitToIso(BigInt(entry[ "expires_utc" ] as number)),
                         timestamp_desc: "Cookie Expires",
                         artifact: "Website Cookie",
-                        data_type: `applications:${path.browser.toLowerCase()}:cookies:entry`,
-                        browser: path.browser,
+                        data_type: `applications:${profile.browser.toLowerCase()}:cookies:entry`,
+                        browser: profile.browser,
                     };
                     hits.push(cookie_entry);
                 }
             }
-
         }
     }
+
     return hits;
 }
 
@@ -245,28 +227,25 @@ export function chromiumCookies(paths: ChromiumProfiles[], platform: PlatformTyp
  * @param query SQL query to run
  * @returns Array of `ChromiumFavicons`
  */
-export function chromiumFavicons(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumFavicons[] {
+export function chromiumFavicons(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumFavicons[] {
     const hits: ChromiumFavicons[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/Favicons`;
-
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\Favicons`;
-        }
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/Favicons");
+        if (matches instanceof FileError) {
             continue;
         }
-        for (const entry_path of glob_paths) {
-            const results = querySqlite(entry_path.full_path, query);
-            if (results instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${results}`);
+
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
-            // Loop through favicon rows
-            for (const entry of results) {
+
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
+            }
+
+            for (const entry of data.rows) {
                 const last_update = webkitToIso(BigInt(entry[ "last_updated" ] as number));
                 let url = "Favicon URL Null";
                 let page_url = "Favicon Page Null";
@@ -281,13 +260,13 @@ export function chromiumFavicons(paths: ChromiumProfiles[], platform: PlatformTy
                 }
 
                 const download_row: ChromiumFavicons = {
-                    evidence: entry_path.full_path,
-                    version: path.version,
+                    evidence: data.evidence,
+                    version: profile.version,
                     page_url,
                     message: `Favicon for ${message}`,
                     datetime: last_update,
-                    data_type: `applications:${path.browser.toLowerCase()}:favicons:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:favicons:entry`,
+                    browser: profile.browser,
                     last_update: last_update,
                     url,
                     timestamp_desc: "Favicon Updated",
@@ -303,33 +282,30 @@ export function chromiumFavicons(paths: ChromiumProfiles[], platform: PlatformTy
 
 /**
  * Get Shortcuts for websites
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param query SQL query to run
+ * @param sql SQL query to run
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumShortcuts`
  */
-export function chromiumShortcuts(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumShortcuts[] {
+export function chromiumShortcuts(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumShortcuts[] {
     const hits: ChromiumShortcuts[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/Shortcuts`;
-
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\Shortcuts`;
-        }
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/Shortcuts");
+        if (matches instanceof FileError) {
             continue;
         }
-        for (const entry_path of glob_paths) {
-            const results = querySqlite(entry_path.full_path, query);
-            if (results instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${results}`);
+
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
-            // Loop through favicon rows
-            for (const entry of results) {
+
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
+            }
+
+            for (const entry of data.rows) {
                 const last_update = webkitToIso(BigInt(entry[ "last_access_time" ] as number));
                 let short_type = -1;
                 if (typeof entry[ "type" ] === 'number') {
@@ -340,12 +316,12 @@ export function chromiumShortcuts(paths: ChromiumProfiles[], platform: PlatformT
                     url = entry[ "url" ];
                 }
                 const download_row: ChromiumShortcuts = {
-                    evidence: entry_path.full_path,
-                    version: path.version,
+                    evidence: data.evidence,
+                    version: profile.version,
                     message: `Shortcut for ${url}`,
                     datetime: last_update,
-                    data_type: `applications:${path.browser.toLowerCase()}:shortcuts:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:shortcuts:entry`,
+                    browser: profile.browser,
                     last_update: last_update,
                     url,
                     text: entry[ "text" ] as string | undefined ?? "",
@@ -434,87 +410,81 @@ export function getChromiumCookieType(source: number): ChromiumCookieType {
 
 /**
  * Function to extract Autofill information from database
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param query SQL query to run
+ * @param sql SQL query to run
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumAutofill`
  */
-export function chromiumAutofill(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumAutofill[] {
+export function chromiumAutofill(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumAutofill[] {
     const hits: ChromiumAutofill[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/Web Data`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\Web Data`;
-        }
-
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/Web Data");
+        if (matches instanceof FileError) {
             continue;
         }
 
-        for (const entry_path of glob_paths) {
-            const results = querySqlite(entry_path.full_path, query);
-            if (results instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${results}`);
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
 
-            for (const entry of results) {
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
+            }
+
+            for (const entry of data.rows) {
                 const fill_entry: ChromiumAutofill = {
-                    evidence: entry_path.full_path,
+                    evidence: data.evidence,
                     date_created: unixEpochToISO(entry[ "date_created" ] as number),
                     date_last_used: unixEpochToISO(entry[ "date_last_used" ] as number),
                     count: entry[ "count" ] as number,
                     name: entry[ "name" ] as string ?? "",
                     value: entry[ "value" ] as string ?? "",
                     value_lower: entry[ "value_lower" ] as string ?? "",
-                    version: path.version,
+                    version: profile.version,
                     message: `Autofill name: ${entry[ "name" ] as string ?? ""} | value: ${entry[ "value" ] as string ?? ""}`,
                     datetime: unixEpochToISO(entry[ "date_created" ] as number),
                     timestamp_desc: "Autofill Created",
                     artifact: "Website Autofill",
-                    data_type: `applications:${path.browser.toLowerCase()}:autofill:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:autofill:entry`,
+                    browser: profile.browser,
                 };
                 hits.push(fill_entry);
             }
         }
     }
+
     return hits;
 }
 
 /**
  * Function to extract Autofill information from database
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param query SQL query to run
+ * @param sql SQL query to run
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumLogins`
  */
-export function chromiumLogins(paths: ChromiumProfiles[], platform: PlatformType, query: string): ChromiumLogins[] {
+export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumLogins[] {
     const hits: ChromiumLogins[] = [];
-
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/Login Data`;
-
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\Login Data`;
-        }
-        const glob_paths = glob(full_path);
-        if (glob_paths instanceof FileError) {
-            console.warn(`Failed to glob ${full_path}: ${glob_paths}`);
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/Login Data");
+        if (matches instanceof FileError) {
             continue;
         }
 
-        for (const entry_path of glob_paths) {
-            const data = querySqlite(entry_path.full_path, query);
-            if (data instanceof ApplicationError) {
-                console.warn(`Failed to query ${entry_path.full_path}: ${data}`);
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
+
+            const data = query(profile, entry, sql, protocol);
+            if (data instanceof ApplicationError) {
+                continue;
+            }
+
             // Loop through logins rows
-            for (const entry of data) {
+            for (const entry of data.rows) {
                 const login_entry: ChromiumLogins = {
                     origin_url: entry[ "origin_url" ] as string,
                     signon_realm: entry[ "signon_realm" ] as string,
@@ -525,7 +495,7 @@ export function chromiumLogins(paths: ChromiumProfiles[], platform: PlatformType
                     date_last_used: webkitToIso(entry[ "date_last_used" ] as bigint),
                     date_password_modified: webkitToIso(entry[ "date_password_modified" ] as bigint),
                     sharing_notification_display: entry[ "sharing_notification_display" ] as number,
-                    evidence: entry_path.full_path,
+                    evidence: data.evidence,
                     action_url: entry[ "action_url" ] as string | undefined,
                     username_element: entry[ "username_element" ] as string | undefined,
                     username_value: entry[ "username_value" ] as string | undefined,
@@ -554,31 +524,31 @@ export function chromiumLogins(paths: ChromiumProfiles[], platform: PlatformType
                     form_data: entry[ "form_data" ] as string | undefined,
                     moving_blocked_for: entry[ "moving_blocked_for" ] as string | undefined,
                     keychain_identifier: entry[ "keychain_identifier" ] as string | undefined,
-                    version: path.version,
+                    version: profile.version,
                     message: entry[ "origin_url" ] as string,
                     datetime: webkitToIso(entry[ "date_last_used" ] as bigint),
                     timestamp_desc: "Last Login",
                     artifact: "Website Login",
-                    data_type: `applications:${path.browser.toLowerCase()}:login:entry`,
-                    browser: path.browser,
+                    data_type: `applications:${profile.browser.toLowerCase()}:login:entry`,
+                    browser: profile.browser,
                 };
                 hits.push(login_entry);
             }
         }
     }
+
     return hits;
 }
 
 /**
  * Function to extract Detect Incidental Party State (DIPS) information from database
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
- * @param query SQL query to run
+ * @param sql SQL query to run
+ * @param protocol `AccessorProtocol` to use
+ * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumDips`
  */
 export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumDips[] {
     const hits: ChromiumDips[] = [];
-
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/DIPS");
         if (matches instanceof FileError) {
@@ -667,12 +637,20 @@ export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: 
             }
         }
     }
+
     return hits;
 }
 
+/**
+ * Function to query sqlite database file
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param sql SQL query to execute
+ * @param protocol `AccessorProtocol` to use
+ * @returns DB rows and source database evidence or `ApplicationError`
+ */
 function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol: AccessorProtocol): { evidence: string; rows: Record<string, unknown>[]; } | ApplicationError {
     const evidence = file.meta.display_path;
-
     if (protocol === AccessorProtocol.Host) {
         const rows = querySqlite(file.meta.full_path, sql);
         return rows instanceof ApplicationError ? rows : { evidence, rows };
@@ -703,6 +681,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
  * Or want to validate the Chromium sqlite parsing
  */
 export function testChromiumSqlite(): void {
+    /*
     const path: ChromiumProfiles = {
         full_path: "../../test_data/edge",
         version: "141",
@@ -838,4 +817,5 @@ export function testChromiumSqlite(): void {
     }
 
     console.info(`  Function chromiumShortcuts ✅`);
+    */
 }

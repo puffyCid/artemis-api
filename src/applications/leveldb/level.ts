@@ -12,14 +12,15 @@ import { parseWal, parseWalManifest } from "./wal";
  * A class to parse a directory containing Level database files
  */
 export class LevelDb {
-    private accessor = new Accessor();
+    private accessor;
     private source: SourceHandle;
     private base: DirEntry;
     private tree: DirectoryTree | FileError;
 
-    constructor (base: DirEntry, handle: SourceHandle) {
+    constructor (base: DirEntry, accessor: Accessor, handle: SourceHandle) {
         this.base = base;
         this.source = handle;
+        this.accessor = accessor;
         this.tree = DirectoryTree.fromEntry(this.accessor, this.source, this.base);
     }
 

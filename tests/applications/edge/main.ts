@@ -1,10 +1,10 @@
-import { Edge, Format, Output, OutputType, PlatformType } from "../../../mod";
+import { Edge, Format, Output, OutputType } from "../../../mod";
 import { testChromiumJsonFiles, testChromiumLocalStorage, testChromiumPreferences, testChromiumSessions, testChromiumSqlite } from "../../test";
 
 function main() {
     console.log('Running Microsoft Edge tests....');
     console.log(' Starting live test....');
-    const client = new Edge(PlatformType.Darwin);
+    const client = new Edge();
     const out: Output = {
         name: "edge_test",
         directory: "./tmp",

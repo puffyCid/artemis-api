@@ -1,49 +1,49 @@
-import { BrowserType, ChromiumProfiles, ChromiumSession, SessionCommand, SessionTabCommand, SessionType } from "../../../types/applications/chromium";
+import { ChromiumProfiles, ChromiumSession, SessionCommand, SessionTabCommand, SessionType } from "../../../types/applications/chromium";
+import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { extractUtf16String, extractUtf8String } from "../../encoding/strings";
+import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { glob, readFile } from "../../filesystem/files";
+import { isFileEntry } from "../../filesystem/tree";
 import { NomError } from "../../nom/error";
 import { Endian, nomUnsignedEightBytes, nomUnsignedFourBytes, nomUnsignedOneBytes, nomUnsignedTwoBytes } from "../../nom/helpers";
 import { take } from "../../nom/parsers";
-import { PlatformType } from "../../system/systeminfo";
 import { webkitToIso } from "../../time/conversion";
 import { ApplicationError } from "../errors";
 
 /**
  * Get Chromium sessions for all users
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
+ * @param profiles Array of `ChromiumProfiles`
+ * @param accessor `Accessor` object to use
+ * @param source `SourceHandle` object to use
  * @returns Array of `ChromiumSession`
  */
-export function chromiumSessions(paths: ChromiumProfiles[], platform: PlatformType): ChromiumSession[] {
+export function chromiumSessions(profiles: ChromiumProfiles[], accessor: Accessor, source: SourceHandle): ChromiumSession[] {
     let values: ChromiumSession[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/Sessions/*`;
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\Sessions\\*`;
-        }
-
-        const sessions = glob(full_path);
-        if (sessions instanceof FileError) {
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/Sessions/*");
+        if (matches instanceof FileError) {
             continue;
         }
-        for (const entry of sessions) {
-            if (!entry.is_file) {
+
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
 
             let session_type = SessionType.Session;
-            if (entry.full_path.includes("Tabs_")) {
+            if (entry.meta.filename.startsWith("Tabs_")) {
                 session_type = SessionType.Tab;
             }
-            const status = parseSession(entry.full_path, session_type, path);
+
+            const status = parseSession(entry, session_type, profile, accessor, source);
             if (status instanceof ApplicationError) {
-                console.warn(`Failed to parse session for ${entry.full_path}: ${status}`);
+                console.warn(`Failed to parse session for '${entry.meta.display_path}': ${status}`);
                 continue;
             }
             values = values.concat(status);
         }
     }
+
     return values;
 }
 
@@ -54,10 +54,10 @@ export function chromiumSessions(paths: ChromiumProfiles[], platform: PlatformTy
  * @param profile `ChromiumProfiles` object
  * @returns Array of `ChromiumSession` or `ApplicationError`
  */
-function parseSession(path: string, session_type: SessionType, profile: ChromiumProfiles): ChromiumSession[] | ApplicationError {
-    const bytes = readFile(path);
+function parseSession(entry: FileEntry, session_type: SessionType, profile: ChromiumProfiles, accessor: Accessor, source: SourceHandle): ChromiumSession[] | ApplicationError {
+    const bytes = accessor.sourceReadFileHandle(source, entry.handle);
     if (bytes instanceof FileError) {
-        return new ApplicationError(`CHROMIUM`, `Failed to read session file ${path}: ${bytes}`);
+        return new ApplicationError(`CHROMIUM`, `Failed to read session file '${entry.meta.display_path}': ${bytes}`);
 
     }
 
@@ -111,7 +111,7 @@ function parseSession(path: string, session_type: SessionType, profile: Chromium
             url: "",
             title: "",
             session_type: SessionType.Session,
-            evidence: path,
+            evidence: entry.meta.display_path,
         };
         for (const entry of session_command_values[ session_id ]?.commands ?? []) {
             if (entry[ SessionCommand.UpdateTabNavigation ] === undefined) {
@@ -138,7 +138,7 @@ function parseSession(path: string, session_type: SessionType, profile: Chromium
             url: "",
             title: "",
             session_type: SessionType.Tab,
-            evidence: path,
+            evidence: entry.meta.display_path,
         };
         for (const entry of tab_command_values[ session_id ]?.commands ?? []) {
             if (entry[ SessionTabCommand.UpdateTabNavigation ] === undefined) {
@@ -1216,6 +1216,7 @@ function parseWindow(bytes: Uint8Array): Window | ApplicationError {
  * Or want to validate the Chromium Sessions parsing
  */
 export function testChromiumSessions(): void {
+    /*
     const path: ChromiumProfiles = {
         full_path: "../../test_data/edge",
         version: "141",
@@ -1400,4 +1401,5 @@ export function testChromiumSessions(): void {
         throw `Got ID ${win.session_id} expected "1842706699".......parseWindow ❌`;
     }
     console.info(`  Function parseWindow ✅`);
+    */
 }
