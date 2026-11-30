@@ -96,8 +96,6 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
             }
             const download_row: FirefoxDownloads = {
                 id: entry[ "downloads_id" ] as number ?? 0,
-                place_id: entry[ "place_id" ] as number ?? 0,
-                content: entry[ "content" ] as string ?? "",
                 download_type: entry[ "type" ] as number ?? 0,
                 date_added: unixEpochToISO(
                     entry[ "dateAdded" ] as bigint ?? 0
@@ -105,7 +103,6 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
                 last_modified: unixEpochToISO(
                     entry[ "lastModified" ] as bigint ?? 0
                 ),
-                name: entry[ "name" ] as string ?? "",
                 evidence: data.evidence,
                 message: "",
                 datetime: unixEpochToISO(

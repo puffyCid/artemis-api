@@ -403,6 +403,11 @@ export class FireFox {
     }
 }
 
+/**
+ * Function to test the Firefox parsing  
+ * This function should not be called unless you are developing the artemis-api  
+ * Or want to validate the Firefox Sessions parsing
+ */
 export function testFirefox(): void {
     let data = "../../test_data/firefox/v148.0.2";
     let client = new FireFox(false, AccessorProtocol.Host, "host:", data);
@@ -471,7 +476,7 @@ export function testFirefox(): void {
     testExpectEq(downloads[ 7 ]?.destination, "file:///home/centos/Downloads/spice-webdavd-3.0-6.el10.x86_64.rpm", "downloads destination");
     testExpectEq(downloads[ 7 ]?.state, 1, "downloads state");
     testExpectEq(downloads[ 7 ]?.deleted, false, "downloads deleted");
-    testExpectEq(downloads[ 7 ]?.size, 29681, "downloads file_size");
+    testExpectEq(downloads[ 7 ]?.size, 29681, "downloads size");
     testExpectEq(downloads[ 7 ]?.end_time, "2026-04-25T17:44:41.932Z", "downloads end_time");
     testExpectEq(downloads[ 7 ]?.date_added, "2026-04-25T17:44:41.393Z", "downloads date_added");
     testExpectEq(downloads[ 7 ]?.datetime, "2026-04-25T17:44:41.393Z", "downloads datetime");

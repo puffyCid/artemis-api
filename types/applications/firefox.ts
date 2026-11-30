@@ -62,18 +62,12 @@ export interface FirefoxHistory {
 export interface FirefoxDownloads {
   /**ID for SQLITE row */
   id: number;
-  /**ID to history entry */
-  place_id: number;
-  /**Content value */
-  content: string;
   /**Download type value */
   download_type: number;
   /**Date added */
   date_added: string;
   /**Last modified */
   last_modified: string;
-  /**Downloaded file name */
-  name: string;
   /**SQLITE row id */
   moz_places_id: number;
   /**Page URL */
