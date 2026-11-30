@@ -1,4 +1,5 @@
-import { FirefoxAddons, FirefoxBookmark, FirefoxCookies, FirefoxDownloads, FirefoxFavicons, FirefoxFormHistory, FirefoxHistory, FirefoxPermissions, FirefoxProfiles, FirefoxSession, FirefoxStorage } from "../../../types/applications/firefox";
+import { testExpectEq } from "../../../tests/test";
+import { FirefoxAddons, FirefoxBookmark, FirefoxCookies, FirefoxDownloads, FirefoxFavicons, FirefoxFormHistory, FirefoxHistory, FirefoxPermissions, FirefoxProfiles, FirefoxSession, FirefoxStorage, PermissionExpire } from "../../../types/applications/firefox";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
 import { Accessor } from "../../filesystem/accessor";
@@ -94,7 +95,9 @@ export class FireFox {
                         moz_origins.frecency AS frequency 
                     FROM 
                         moz_places 
-                    JOIN moz_origins ON moz_places.origin_id = moz_origins.id LIMIT ${limit} OFFSET ${offset}`;
+                    JOIN moz_origins ON moz_places.origin_id = moz_origins.id
+                    ORDER BY moz_places.id
+                    LIMIT ${limit} OFFSET ${offset}`;
         return firefoxHistory(sql, this.unfold, this.protocol, this.profiles);
     }
 
@@ -105,7 +108,7 @@ export class FireFox {
      * @returns Array of `FirefoxCookies` 
      */
     public cookies(offset = 0, limit = 100): FirefoxCookies[] {
-        const sql = `select * from moz_cookies LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `select * from moz_cookies ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
         return firefoxCookies(sql, this.protocol, this.profiles);
     }
 
@@ -143,7 +146,9 @@ export class FireFox {
                     FROM 
                         moz_annos 
                     JOIN moz_places ON moz_annos.place_id = moz_places.id 
-                    JOIN moz_anno_attributes ON anno_attribute_id = moz_anno_attributes.id LIMIT ${limit} OFFSET ${offset}`;
+                    JOIN moz_anno_attributes ON anno_attribute_id = moz_anno_attributes.id
+                    ORDER BY moz_annos.id
+                    LIMIT ${limit} OFFSET ${offset}`;
         return firefoxDownloads(sql, this.protocol, this.profiles);
     }
 
@@ -169,7 +174,7 @@ export class FireFox {
         // Starting in at lease version 160 `persisted` may have been removed?
         // const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time FROM origin LIMIT ${limit} OFFSET ${offset}`;
 
-        const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin ORDER BY repository_id, origin LIMIT ${limit} OFFSET ${offset}`;
         return firefoxStorage(sql, this.protocol, this.profiles);
     }
 
@@ -204,7 +209,7 @@ export class FireFox {
      * @returns Array of `FirefoxFavicons`
      */
     public favicons(offset = 0, limit = 100): FirefoxFavicons[] {
-        const sql = `SELECT icon_url, expire_ms FROM moz_icons LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT icon_url, expire_ms FROM moz_icons ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
         return firefoxFavicons(sql, this.protocol, this.profiles);
     }
 
@@ -227,6 +232,7 @@ export class FireFox {
                         moz_formhistory 
                     LEFT JOIN moz_history_to_sources ON moz_history_to_sources.history_id = moz_formhistory.id 
                     LEFT JOIN moz_sources ON moz_history_to_sources.source_id = moz_sources.id
+                    ORDER BY moz_formhistory.id
                     LIMIT ${limit} OFFSET ${offset}`;
         return firefoxFormhistory(sql, this.protocol, this.profiles);
     }
@@ -238,7 +244,7 @@ export class FireFox {
      * @returns Array of `FirefoxPermissions`
      */
     public permissions(offset = 0, limit = 100): FirefoxPermissions[] {
-        const sql = `SELECT id, origin, type, permission, expireType, expireTime, modificationTime FROM moz_perms LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT id, origin, type, permission, expireType, expireTime, modificationTime FROM moz_perms ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
         return firefoxPermissions(sql, this.protocol, this.profiles);
     }
 
@@ -408,4 +414,86 @@ export class FireFox {
         const version_value = version_string.replace(" ", "").replaceAll('"', "").replace(")", "").replace(";", "");
         return version_value;
     }
+}
+
+export function testFirefox(): void {
+    let data = "../../test_data/firefox/v148.0.2";
+    let client = new FireFox(false, AccessorProtocol.Host, "host:", data);
+
+    const addons = client.addons();
+    testExpectEq(addons.length, 13, "addons count");
+    testExpectEq(addons[ 0 ]?.name, "Data Leak Blocker", "addons name");
+
+    const bookmarks = client.bookmarks();
+    testExpectEq(bookmarks.length, 7, "bookmarks count");
+    testExpectEq(bookmarks.some((b) => b.uri === "https://support.mozilla.org/products/firefox"), true, "bookmarks uri");
+
+    const sessions = client.sessions();
+    testExpectEq(sessions.length, 133, "sessions count (backups 86 + sessionstore.jsonlz4 47)");
+    testExpectEq(sessions.some((s) => s.url === "about:home"), true, "sessions url");
+    testExpectEq(sessions.some((s) => s.evidence.endsWith("sessionstore.jsonlz4")), true, "sessions root file");
+    console.info("  Function JSON artifacts ✅");
+
+    const history = client.history(0, 100);
+    testExpectEq(history.length, 47, "history count");
+    testExpectEq(history.filter((h) => h.datetime === "1970-01-01T00:00:00.000Z").length, 5, "history never-visited rows");
+
+    const visited = history.find((h) => h.url === "https://addons.mozilla.org/en-US/firefox/search/?q=ublock");
+    testExpectEq(visited?.title, "Search results for \"ublock\" – Add-ons for Firefox (en-US)", "history title");
+    testExpectEq(visited?.visit_count, 1, "history visit_count");
+    testExpectEq(visited?.datetime, "2026-03-17T02:05:44.755Z", "history datetime");
+
+    testExpectEq(visited?.version, "Unknown version", "history version (no prefs.js)");
+    testExpectEq(visited?.evidence.startsWith("host:"), true, "history evidence");
+    testExpectEq(visited?.evidence.endsWith("places.sqlite"), true, "history evidence file");
+
+    const cookies = client.cookies(0, 100);
+    testExpectEq(cookies.length, 42, "cookies count");
+    const ga = cookies.find((c) => c.name === "_ga" && c.host === ".mozilla.org");
+    testExpectEq(ga?.path, "/", "cookie path");
+    testExpectEq(ga?.datetime, "2027-04-21T02:05:36.654Z", "cookie expiry");
+    testExpectEq(ga?.creation_time, "2026-03-17T02:05:36.538Z", "cookie creation");
+
+    const favicons = client.favicons(0, 100);
+    testExpectEq(favicons.length, 27, "favicons count");
+    testExpectEq(favicons[ 0 ]?.icon_url, "fake-favicon-uri:https://support.mozilla.org/products/firefox", "favicon url");
+    testExpectEq(favicons[ 0 ]?.datetime, "2026-03-24T02:05:09.539Z", "favicon expires");
+
+    const form = client.formHistory(0, 100);
+    testExpectEq(form.length, 6, "formhistory count");
+    testExpectEq(form[ 0 ]?.search_term, "mock logon web app", "formhistory term");
+    testExpectEq(form[ 0 ]?.source, "Google", "formhistory source");
+    testExpectEq(form[ 0 ]?.datetime, "2026-03-17T02:06:07.543Z", "formhistory datetime");
+
+    const storage = client.storage(0, 100);
+    testExpectEq(storage.length, 10, "storage count");
+    const github = storage.find((s) => s.origin === "https://github.com");
+    testExpectEq(github?.persisted, 0, "storage github persisted");
+    testExpectEq(github?.datetime, "2026-03-17T02:15:22.376Z", "storage github last access");
+    const persisted = storage.find((s) => s.origin.endsWith("^userContextId=4294967295"));
+    testExpectEq(persisted?.persisted, 1, "storage persisted");
+    console.info("  Function SQLite artifacts ✅");
+
+
+    data = "../../test_data/firefox/v153.7.0";
+    client = new FireFox(false, AccessorProtocol.Host, "host:", data);
+
+    const downloads = client.downloads(0, 100);
+    testExpectEq(downloads.length, 21, "downloads count");
+    testExpectEq(downloads[ 18 ]?.id, 21, "downloads id");
+    testExpectEq(downloads[ 18 ]?.name, "downloads/metaData", "downloads name");
+    testExpectEq(downloads[ 18 ]?.content, '{"state":1,"deleted":false,"endTime":1777139081932,"fileSize":29681}', "downloads content");
+    testExpectEq(downloads[ 18 ]?.download_type, 3, "downloads type");
+    testExpectEq(downloads[ 18 ]?.datetime, "2026-04-25T17:44:41.945Z", "downloads datetime");
+    testExpectEq(downloads[ 18 ]?.last_modified, "2026-04-25T17:44:41.945Z", "downloads last_modified");
+    testExpectEq(downloads[ 18 ]?.url, "https://www.rpmfind.net/linux/almalinux/10.1/AppStream/x86_64/os/Packages/spice-webdavd-3.0-6.el10.x86_64.rpm", "downloads url");
+    testExpectEq(downloads[ 18 ]?.version, "153.7.0", "downloads version from prefs.js");
+
+    const perms = client.permissions(0, 100);
+    testExpectEq(perms.length, 16, "permissions count");
+    testExpectEq(perms[ 5 ]?.type, "storageAccessAPI", "permission type");
+    testExpectEq(perms[ 5 ]?.url, "https://www.rpmfind.net", "permission origin");
+    testExpectEq(perms[ 5 ]?.expire_type, PermissionExpire.Time, "permission expire_type");
+    testExpectEq(perms[ 5 ]?.datetime, "2025-11-24T00:44:17.015Z", "permission datetime");
+    console.info("  Function downloads and permissions ✅");
 }

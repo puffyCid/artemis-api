@@ -89,24 +89,24 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
 
         for (const entry of data.rows) {
             const download_row: FirefoxDownloads = {
-                id: entry[ "id" ] as number ?? 0,
+                id: entry[ "downloads_id" ] as number ?? 0,
                 place_id: entry[ "place_id" ] as number ?? 0,
                 anno_attribute_id: entry[ "anno_attribute_id" ] as number ?? 0,
                 content: entry[ "content" ] as string ?? "",
                 flags: entry[ "flags" ] as number ?? 0,
                 expiration: entry[ "expiration" ] as number ?? 0,
-                download_type: entry[ "download_type" ] as number ?? 0,
+                download_type: entry[ "type" ] as number ?? 0,
                 date_added: unixEpochToISO(
                     entry[ "date_added" ] as bigint ?? 0
                 ),
                 last_modified: unixEpochToISO(
-                    entry[ "last_modified" ] as bigint ?? 0
+                    entry[ "lastModified" ] as bigint ?? 0
                 ),
                 name: entry[ "name" ] as string ?? "",
                 evidence: data.evidence,
                 message: "",
                 datetime: unixEpochToISO(
-                    entry[ "date_added" ] as bigint ?? 0
+                    entry[ "dateAdded" ] as bigint ?? 0
                 ),
                 timestamp_desc: "File Download Start",
                 artifact: "File Download",
@@ -129,7 +129,7 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
                 preview_image_url: entry[ "preview_image_url" ] as string ?? "",
                 version: profile.version,
             };
-            download_row.message = `File download from: ${download_row.url} | File: ${download_row.name}`;
+            download_row.message = `File download from: ${download_row.url}`;
             hits.push(download_row);
         }
     }

@@ -14,7 +14,7 @@ export { testChromiumPreferences } from "../src/applications/chromium/preference
 export { testChromiumLocalStorage } from "../src/applications/chromium/level";
 export { testChromiumSessions } from "../src/applications/chromium/sessions";
 export { testChromiumSqlite } from "../src/applications/chromium/sqlite";
-export { testFirefoxJsonFiles } from "../src/applications/firefox/json";
+export { testFirefox } from "../src/applications/firefox/fox";
 export { testChromiumCache } from "../src/applications/chromium/cache";
 export { testRustDeskLogs } from "../src/applications/rustdesk/logs";
 export { testRustDesk } from "../src/applications/rustdesk/rmm";
@@ -74,3 +74,10 @@ export { testEsxiAccounts } from "../src/esxi/accounts";
  * Filesystem exported test functions
  */
 export { testDirectoryTree } from "../src/filesystem/tree";
+
+
+export function testExpectEq(actual: unknown, expected: unknown, label: string): void {
+    if (actual !== expected) {
+        throw `Got ${String(actual)} expected ${String(expected)}.......${label} ❌`;
+    }
+}

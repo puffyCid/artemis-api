@@ -1,5 +1,5 @@
-import { FireFox, Format, Output, OutputType, PlatformType } from "../../../mod";
-import { testFirefoxJsonFiles } from "../../test";
+import { FireFox, Format, Output, OutputType } from "../../../mod";
+import { testFirefox } from "../../test";
 
 function main() {
     console.log('Running Firefox tests....');
@@ -19,9 +19,9 @@ function main() {
 
     console.log(' Live test passed! 🥳\n');
 
-    console.log('Starting Firefox JSON tests....');
-    testFirefoxJsonFiles();
-    console.log(' Firefox JSON tests passed! 🥳\n');
+    console.log('Starting Firefox tests....');
+    testFirefox();
+    console.log(' Firefox Firefox tests passed! 🥳\n');
 
 }
 
