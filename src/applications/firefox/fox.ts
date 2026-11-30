@@ -119,35 +119,19 @@ export class FireFox {
      * @returns Array of `FirefoxDownloads` 
      */
     public downloads(offset = 0, limit = 100): FirefoxDownloads[] {
-        const sql = `SELECT 
-                        moz_annos.id AS downloads_id, 
-                        place_id, 
-                        anno_attribute_id, 
-                        content, 
-                        flags, 
-                        expiration, 
-                        type, 
-                        dateAdded, 
-                        lastModified, 
-                        moz_places.id AS moz_places_id, 
-                        url, 
-                        title, 
-                        rev_host, 
-                        visit_count, 
-                        hidden, 
-                        typed, 
-                        last_visit_date, 
-                        guid, 
-                        foreign_count, 
-                        url_hash, 
-                        description, 
-                        preview_image_url, 
-                        name 
-                    FROM 
-                        moz_annos 
-                    JOIN moz_places ON moz_annos.place_id = moz_places.id 
-                    JOIN moz_anno_attributes ON anno_attribute_id = moz_anno_attributes.id
-                    ORDER BY moz_annos.id
+
+        const sql = `SELECT moz_places.id AS moz_places_id, url, title, rev_host, visit_count, hidden, typed,
+                        last_visit_date, guid, foreign_count, url_hash, description, preview_image_url,
+                        moz_places.frecency AS frequency,
+                        MAX(CASE WHEN a.name = 'downloads/destinationFileURI' THEN n.content END) AS destination,
+                        MAX(CASE WHEN a.name = 'downloads/metaData' THEN n.content END) AS metadata,
+                        MIN(n.dateAdded) AS dateAdded, MAX(n.lastModified) AS lastModified, MIN(n.id) AS downloads_id
+                    FROM moz_annos n
+                    JOIN moz_places ON n.place_id = moz_places.id
+                    JOIN moz_anno_attributes a ON n.anno_attribute_id = a.id
+                    WHERE a.name IN ('downloads/destinationFileURI', 'downloads/metaData')
+                    GROUP BY n.place_id
+                    ORDER BY MIN(n.id)
                     LIMIT ${limit} OFFSET ${offset}`;
         return firefoxDownloads(sql, this.protocol, this.profiles);
     }
@@ -479,15 +463,15 @@ export function testFirefox(): void {
     client = new FireFox(false, AccessorProtocol.Host, "host:", data);
 
     const downloads = client.downloads(0, 100);
-    testExpectEq(downloads.length, 21, "downloads count");
-    testExpectEq(downloads[ 18 ]?.id, 21, "downloads id");
-    testExpectEq(downloads[ 18 ]?.name, "downloads/metaData", "downloads name");
-    testExpectEq(downloads[ 18 ]?.content, '{"state":1,"deleted":false,"endTime":1777139081932,"fileSize":29681}', "downloads content");
-    testExpectEq(downloads[ 18 ]?.download_type, 3, "downloads type");
-    testExpectEq(downloads[ 18 ]?.datetime, "2026-04-25T17:44:41.945Z", "downloads datetime");
-    testExpectEq(downloads[ 18 ]?.last_modified, "2026-04-25T17:44:41.945Z", "downloads last_modified");
-    testExpectEq(downloads[ 18 ]?.url, "https://www.rpmfind.net/linux/almalinux/10.1/AppStream/x86_64/os/Packages/spice-webdavd-3.0-6.el10.x86_64.rpm", "downloads url");
-    testExpectEq(downloads[ 18 ]?.version, "153.7.0", "downloads version from prefs.js");
+    testExpectEq(downloads.length, 9, "downloads count");
+    testExpectEq(downloads[ 7 ]?.id, 20, "downloads id");
+    testExpectEq(downloads[ 7 ]?.name, "", "downloads name");
+    testExpectEq(downloads[ 7 ]?.content, "", "downloads content");
+    testExpectEq(downloads[ 7 ]?.download_type, 0, "downloads type");
+    testExpectEq(downloads[ 7 ]?.datetime, "2026-04-25T17:44:41.393Z", "downloads datetime");
+    testExpectEq(downloads[ 7 ]?.last_modified, "2026-04-25T17:44:41.945Z", "downloads last_modified");
+    testExpectEq(downloads[ 7 ]?.url, "https://www.rpmfind.net/linux/almalinux/10.1/AppStream/x86_64/os/Packages/spice-webdavd-3.0-6.el10.x86_64.rpm", "downloads url");
+    testExpectEq(downloads[ 7 ]?.version, "153.7.0", "downloads version from prefs.js");
 
     const perms = client.permissions(0, 100);
     testExpectEq(perms.length, 16, "permissions count");

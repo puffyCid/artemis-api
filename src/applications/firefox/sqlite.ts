@@ -97,7 +97,7 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
                 expiration: entry[ "expiration" ] as number ?? 0,
                 download_type: entry[ "type" ] as number ?? 0,
                 date_added: unixEpochToISO(
-                    entry[ "date_added" ] as bigint ?? 0
+                    entry[ "dateAdded" ] as bigint ?? 0
                 ),
                 last_modified: unixEpochToISO(
                     entry[ "lastModified" ] as bigint ?? 0

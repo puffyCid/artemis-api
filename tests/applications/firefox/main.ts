@@ -21,7 +21,7 @@ function main() {
 
     console.log('Starting Firefox tests....');
     testFirefox();
-    console.log(' Firefox Firefox tests passed! 🥳\n');
+    console.log(' Firefox tests passed! 🥳\n');
 
 }
 

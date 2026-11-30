@@ -75,9 +75,4 @@ export { testEsxiAccounts } from "../src/esxi/accounts";
  */
 export { testDirectoryTree } from "../src/filesystem/tree";
 
-
-export function testExpectEq(actual: unknown, expected: unknown, label: string): void {
-    if (actual !== expected) {
-        throw `Got ${String(actual)} expected ${String(expected)}.......${label} ❌`;
-    }
-}
+export { testExpectEq } from "./error";
