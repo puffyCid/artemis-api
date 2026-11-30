@@ -43,7 +43,7 @@ export class FireFox {
         for (const pattern of patterns) {
             const matches = this.accessor.sourceGlobfs(this.source, pattern);
             if (matches instanceof FileError) {
-                return;
+                continue;
             }
 
             for (const entry of matches) {
@@ -355,6 +355,17 @@ export class FireFox {
      * @returns Array of paths associated with FireFox paths
      */
     private profilePath(): string[] {
+        if (this.protocol !== AccessorProtocol.Host) {
+            return [
+                "Users/*/AppData/Roaming/Mozilla/Firefox/Profiles/*/",
+                "Users/*/Library/Application Support/Firefox/Profiles/*/",
+                "home/*/.mozilla/firefox/*/",
+                "home/*/.config/mozilla/firefox/*/",
+                "home/*/snap/firefox/common/.mozilla/firefox/*/",
+                "home/*/snap/firefox/common/.config/mozilla/firefox/*/",
+            ];
+        }
+
         switch (detectPlatform()) {
             case PlatformType.Windows: return [ `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\` ];
             case PlatformType.Darwin: return [ `/Users/*/Library/Application Support/Firefox/Profiles/*/` ];
@@ -406,7 +417,7 @@ export class FireFox {
 /**
  * Function to test the Firefox parsing  
  * This function should not be called unless you are developing the artemis-api  
- * Or want to validate the Firefox Sessions parsing
+ * Or want to validate the Firefox parsing
  */
 export function testFirefox(): void {
     let data = "../../test_data/firefox/v148.0.2";
