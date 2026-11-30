@@ -64,14 +64,8 @@ export interface FirefoxDownloads {
   id: number;
   /**ID to history entry */
   place_id: number;
-  /**ID to anno_attribute entry */
-  anno_attribute_id: number;
   /**Content value */
   content: string;
-  /**Flags value */
-  flags: number;
-  /**Expiration value */
-  expiration: number;
   /**Download type value */
   download_type: number;
   /**Date added */
@@ -108,6 +102,11 @@ export interface FirefoxDownloads {
   description: string;
   /**Preview image URL value */
   preview_image_url: string;
+  size: number;
+  state: number;
+  end_time: string;
+  destination: string;
+  deleted: boolean;
   evidence: string;
   version: string;
   message: string;

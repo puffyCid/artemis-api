@@ -88,13 +88,16 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
         }
 
         for (const entry of data.rows) {
+            let meta: { state?: number; deleted?: boolean; endTime?: number; fileSize?: number; } = {};
+            try {
+                meta = JSON.parse(entry[ "metadata" ] as string ?? "{}");
+            } catch (err) {
+                console.warn(`Could not parse download metadata for ${entry[ "url" ]}: ${err}`);
+            }
             const download_row: FirefoxDownloads = {
                 id: entry[ "downloads_id" ] as number ?? 0,
                 place_id: entry[ "place_id" ] as number ?? 0,
-                anno_attribute_id: entry[ "anno_attribute_id" ] as number ?? 0,
                 content: entry[ "content" ] as string ?? "",
-                flags: entry[ "flags" ] as number ?? 0,
-                expiration: entry[ "expiration" ] as number ?? 0,
                 download_type: entry[ "type" ] as number ?? 0,
                 date_added: unixEpochToISO(
                     entry[ "dateAdded" ] as bigint ?? 0
@@ -122,6 +125,11 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
                 last_visit_date: unixEpochToISO(
                     entry[ "last_visit_date" ] as bigint ?? 0
                 ),
+                size: meta.fileSize ?? 0,
+                state: meta.state ?? 0,
+                end_time: unixEpochToISO(meta.endTime ?? 0),
+                deleted: meta.deleted ?? false,
+                destination: entry[ "destination" ] as string ?? "",
                 guid: entry[ "guid" ] as string ?? "",
                 foreign_count: entry[ "foreign_count" ] as number ?? 0,
                 url_hash: entry[ "url_hash" ] as number ?? 0,

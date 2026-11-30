@@ -75,4 +75,3 @@ export { testEsxiAccounts } from "../src/esxi/accounts";
  */
 export { testDirectoryTree } from "../src/filesystem/tree";
 
-export { testExpectEq } from "./error";

@@ -1,4 +1,4 @@
-import { testExpectEq } from "../../../tests/test";
+import { testExpectEq } from "../../../tests/error";
 import { FirefoxAddons, FirefoxBookmark, FirefoxCookies, FirefoxDownloads, FirefoxFavicons, FirefoxFormHistory, FirefoxHistory, FirefoxPermissions, FirefoxProfiles, FirefoxSession, FirefoxStorage, PermissionExpire } from "../../../types/applications/firefox";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
@@ -123,16 +123,19 @@ export class FireFox {
         const sql = `SELECT moz_places.id AS moz_places_id, url, title, rev_host, visit_count, hidden, typed,
                         last_visit_date, guid, foreign_count, url_hash, description, preview_image_url,
                         moz_places.frecency AS frequency,
-                        MAX(CASE WHEN a.name = 'downloads/destinationFileURI' THEN n.content END) AS destination,
-                        MAX(CASE WHEN a.name = 'downloads/metaData' THEN n.content END) AS metadata,
-                        MIN(n.dateAdded) AS dateAdded, MAX(n.lastModified) AS lastModified, MIN(n.id) AS downloads_id
-                    FROM moz_annos n
-                    JOIN moz_places ON n.place_id = moz_places.id
-                    JOIN moz_anno_attributes a ON n.anno_attribute_id = a.id
-                    WHERE a.name IN ('downloads/destinationFileURI', 'downloads/metaData')
-                    GROUP BY n.place_id
-                    ORDER BY MIN(n.id)
+                        MAX(CASE WHEN moz_anno_attributes.name = 'downloads/destinationFileURI' THEN moz_annos.content END) AS destination,
+                        MAX(CASE WHEN moz_anno_attributes.name = 'downloads/metaData' THEN moz_annos.content END) AS metadata,
+                        MIN(moz_annos.dateAdded) AS dateAdded,
+                        MAX(moz_annos.lastModified) AS lastModified,
+                        MIN(moz_annos.id) AS downloads_id
+                    FROM moz_annos
+                    JOIN moz_places ON moz_annos.place_id = moz_places.id
+                    JOIN moz_anno_attributes ON moz_annos.anno_attribute_id = moz_anno_attributes.id
+                    WHERE moz_anno_attributes.name IN ('downloads/destinationFileURI', 'downloads/metaData')
+                    GROUP BY moz_annos.place_id
+                    ORDER BY MIN(moz_annos.id)
                     LIMIT ${limit} OFFSET ${offset}`;
+
         return firefoxDownloads(sql, this.protocol, this.profiles);
     }
 
@@ -465,9 +468,12 @@ export function testFirefox(): void {
     const downloads = client.downloads(0, 100);
     testExpectEq(downloads.length, 9, "downloads count");
     testExpectEq(downloads[ 7 ]?.id, 20, "downloads id");
-    testExpectEq(downloads[ 7 ]?.name, "", "downloads name");
-    testExpectEq(downloads[ 7 ]?.content, "", "downloads content");
-    testExpectEq(downloads[ 7 ]?.download_type, 0, "downloads type");
+    testExpectEq(downloads[ 7 ]?.destination, "file:///home/centos/Downloads/spice-webdavd-3.0-6.el10.x86_64.rpm", "downloads destination");
+    testExpectEq(downloads[ 7 ]?.state, 1, "downloads state");
+    testExpectEq(downloads[ 7 ]?.deleted, false, "downloads deleted");
+    testExpectEq(downloads[ 7 ]?.size, 29681, "downloads file_size");
+    testExpectEq(downloads[ 7 ]?.end_time, "2026-04-25T17:44:41.932Z", "downloads end_time");
+    testExpectEq(downloads[ 7 ]?.date_added, "2026-04-25T17:44:41.393Z", "downloads date_added");
     testExpectEq(downloads[ 7 ]?.datetime, "2026-04-25T17:44:41.393Z", "downloads datetime");
     testExpectEq(downloads[ 7 ]?.last_modified, "2026-04-25T17:44:41.945Z", "downloads last_modified");
     testExpectEq(downloads[ 7 ]?.url, "https://www.rpmfind.net/linux/almalinux/10.1/AppStream/x86_64/os/Packages/spice-webdavd-3.0-6.el10.x86_64.rpm", "downloads url");
