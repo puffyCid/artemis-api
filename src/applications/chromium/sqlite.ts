@@ -37,14 +37,16 @@ export function chromiumHistory(sql: string, unfold: boolean, protocol: Accessor
             }
 
             for (const entry of data.rows) {
-                const webkit = webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
+                const last_visit_time = webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
+                const visit_time = webkitToIso(BigInt(entry[ "visit_time" ] as number));
                 const history_row: ChromiumHistory = {
                     id: entry[ "id" ] as number ?? 0,
                     url: entry[ "url" ] as string ?? "",
                     title: entry[ "title" ] as string ?? "",
                     visit_count: entry[ "visit_count" ] as number ?? 0,
                     typed_count: entry[ "typed_count" ] as number ?? 0,
-                    last_visit_time: webkit,
+                    last_visit_time,
+                    visit_time,
                     hidden: entry[ "hidden" ] as number ?? 0,
                     visits_id: entry[ "visits_id" ] as number ?? 0,
                     from_visit: entry[ "from_visit" ] as number ?? 0,
@@ -56,7 +58,7 @@ export function chromiumHistory(sql: string, unfold: boolean, protocol: Accessor
                     evidence: data.evidence,
                     version: profile.version,
                     message: entry[ "url" ] as string ?? "",
-                    datetime: webkit,
+                    datetime: visit_time,
                     timestamp_desc: "URL Visited",
                     artifact: "URL History",
                     data_type: `applications:${profile.browser.toLowerCase()}:history:entry`,
@@ -108,7 +110,7 @@ export function chromiumDownloads(sql: string, protocol: AccessorProtocol, profi
                 const end = webkitToIso(BigInt(entry[ "end_time" ] as number));
                 const access = webkitToIso(BigInt(entry[ "last_access_time" ] as number));
                 const download_row: ChromiumDownloads = {
-                    id: entry[ "id" ] as number ?? 0,
+                    id: entry[ "downloads_id" ] as number ?? 0,
                     guid: entry[ "guid" ] as string ?? "",
                     current_path: entry[ "current_path" ] as string ?? "",
                     target_path: entry[ "target_path" ] as string ?? "",
@@ -660,7 +662,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
     if (db === undefined) {
         const opened = Sqlite.fromHandle(file.handle);
         if (opened instanceof ApplicationError) {
-            console.warn(`Could not open ${name} from ${evidence}: ${opened}`);
+            console.warn(`Could not open ${evidence} from ${evidence}: ${opened}`);
         }
 
         db = opened instanceof ApplicationError ? null : opened;
@@ -668,7 +670,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
     }
 
     if (db === null) {
-        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${name}`);
+        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${evidence}`);
     }
 
     const rows = db.query(sql);

@@ -34,6 +34,7 @@ export interface ChromiumHistory {
   visits_id: number;
   /**From visit value */
   from_visit: number;
+  visit_time: string;
   /**Transition value */
   transition: number;
   /**Segment ID value */

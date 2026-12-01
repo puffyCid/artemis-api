@@ -85,22 +85,14 @@ export class Chromium {
      */
     public history(offset = 0, limit = 100): ChromiumHistory[] {
         const sql = `SELECT 
-                  urls.id AS id, 
-                  urls.url AS url, 
-                  title, 
-                  visit_count, 
-                  typed_count, 
-                  last_visit_time, 
-                  hidden, 
-                  visits.id AS visits_id, 
-                  from_visit, 
-                  transition, 
-                  segment_id, 
-                  visit_duration, 
-                  opener_visit 
+                  urls.id AS id, urls.url AS url, title, 
+                  visit_count, typed_count, last_visit_time, 
+                  visits.visit_time AS visit_time, hidden, 
+                  visits.id AS visits_id, from_visit, 
+                  transition, segment_id, visit_duration, opener_visit 
                 FROM 
                   urls 
-                JOIN visits ON urls.id = visits.url LIMIT ${limit} OFFSET ${offset}`;
+                JOIN visits ON urls.id = visits.url ORDER BY visits.id LIMIT ${limit} OFFSET ${offset}`;
         return chromiumHistory(sql, this.unfold, this.protocol, this.profiles);
     }
 
@@ -112,38 +104,18 @@ export class Chromium {
      */
     public downloads(offset = 0, limit = 100): ChromiumDownloads[] {
         const sql = `SELECT 
-                      downloads.id AS downloads_id, 
-                      guid, 
-                      current_path, 
-                      target_path, 
-                      start_time, 
-                      received_bytes, 
-                      total_bytes, 
-                      state, 
-                      danger_type, 
-                      interrupt_reason, 
-                      hash, 
-                      end_time, 
-                      opened, 
-                      last_access_time, 
-                      transient, 
-                      referrer, 
-                      site_url, 
-                      tab_url, 
-                      tab_referrer_url, 
-                      http_method, 
-                      by_ext_id, 
-                      by_ext_name, 
-                      etag, 
-                      last_modified, 
-                      mime_type, 
-                      original_mime_type, 
-                      downloads_url_chains.id AS downloads_url_chain_id, 
-                      chain_index, 
-                      url 
+                      downloads.id AS downloads_id, guid, current_path, target_path, 
+                      start_time, received_bytes, total_bytes, state, danger_type, 
+                      interrupt_reason, hash, end_time, opened, last_access_time, 
+                      transient, referrer, site_url, tab_url, tab_referrer_url, 
+                      http_method, by_ext_id, by_ext_name, etag, last_modified, 
+                      mime_type, original_mime_type, url
+                      chain_index, downloads_url_chains.id AS downloads_url_chain_id
                     FROM 
                       downloads 
-                    JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id LIMIT ${limit} OFFSET ${offset}`;
+                    JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id
+                    ORDER BY downloads.id, downloads_url_chains.chain_index
+                    LIMIT ${limit} OFFSET ${offset}`;
         return chromiumDownloads(sql, this.protocol, this.profiles);
     }
 
@@ -165,7 +137,11 @@ export class Chromium {
      * @returns Array of `ChromiumAutofill` 
      */
     public autofill(offset = 0, limit = 100): ChromiumAutofill[] {
-        const sql = `SELECT name, value, date_created, date_last_used, count, value_lower from autofill LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT 
+                        name, value, date_created, 
+                        date_last_used, count, 
+                        value_lower from autofill 
+                     LIMIT ${limit} OFFSET ${offset}`;
         return chromiumAutofill(sql, this.protocol, this.profiles);
     }
 
@@ -176,7 +152,16 @@ export class Chromium {
      * @returns Array of `ChromiumFavicons` 
      */
     public favicons(offset = 0, limit = 100): ChromiumFavicons[] {
-        const sql = `SELECT url, last_updated, page_url FROM favicons JOIN favicon_bitmaps ON favicons.id = favicon_bitmaps.id JOIN icon_mapping ON icon_mapping.icon_id = favicons.id LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT 
+                        favicons.url AS url, 
+                        icon_mapping.page_url AS page_url, 
+                        MAX(favicon_bitmaps.last_updated) AS last_updated 
+                    FROM 
+                        icon_mapping 
+                    JOIN favicons ON favicons.id = icon_mapping.icon_id 
+                    JOIN favicon_bitmaps ON favicon_bitmaps.icon_id = favicons.id 
+                    GROUP BY icon_mapping.id 
+                    ORDER BY icon_mapping.id LIMIT ${limit} OFFSET ${offset}`;
         return chromiumFavicons(sql, this.protocol, this.profiles);
     }
 
@@ -187,7 +172,13 @@ export class Chromium {
      * @returns Array of `ChromiumShortcuts` 
      */
     public shortcuts(offset = 0, limit = 100): ChromiumShortcuts[] {
-        const sql = `SELECT id, text, fill_into_edit, url, contents, description, type, keyword, last_access_time FROM omni_box_shortcuts LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT 
+                        id, text, fill_into_edit, url, 
+                        contents, description, type, 
+                        keyword, last_access_time 
+                     FROM omni_box_shortcuts 
+                     ORDER BY id 
+                     LIMIT ${limit} OFFSET ${offset}`;
         return chromiumShortcuts(sql, this.protocol, this.profiles);
     }
 
