@@ -656,7 +656,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
         return rows instanceof ApplicationError ? rows : { evidence, rows };
     }
 
-    let db = profile.database.get(file.meta.filename);
+    let db = profile.database.get(file.meta.display_path);
     if (db === undefined) {
         const opened = Sqlite.fromHandle(file.handle);
         if (opened instanceof ApplicationError) {
@@ -664,7 +664,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
         }
 
         db = opened instanceof ApplicationError ? null : opened;
-        profile.database.set(file.meta.filename, db);
+        profile.database.set(file.meta.display_path, db);
     }
 
     if (db === null) {

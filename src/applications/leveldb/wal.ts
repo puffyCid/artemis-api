@@ -138,7 +138,7 @@ export function parseWal(file: FileEntry, accessor: Accessor, source: SourceHand
             record.nommed = record_part;
         }
 
-        const values = parseWalValues(record.nommed as Uint8Array, path);
+        const values = parseWalValues(record.nommed as Uint8Array, file.meta.display_path);
         if (values instanceof ApplicationError) {
             return values;
         }

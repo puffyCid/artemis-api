@@ -20,8 +20,6 @@ import { ApplicationError } from "../errors";
  */
 export function chromiumCache(profiles: ChromiumProfiles[], accessor: Accessor, source: SourceHandle): ChromiumCache[] {
     let values: ChromiumCache[] = [];
-    let index: Index | undefined | ApplicationError = undefined;
-    const data = {} as Record<FileType.Block256 | FileType.Block1k | FileType.Block4k | FileType.Ranking, DataBlock | undefined>;
 
     const cache_patterns = [ "*/GPUCache/*", "*/Cache/Cache_Data/*" ];
     for (const profile of profiles) {
@@ -31,43 +29,55 @@ export function chromiumCache(profiles: ChromiumProfiles[], accessor: Accessor, 
                 continue;
             }
 
-
+            const dirs = new Map<string, FileEntry[]>();
             for (const entry of matches) {
                 if (!isFileEntry(entry)) {
                     continue;
                 }
-                const evidence = entry.meta.display_path;
 
-                if (entry.meta.filename === "index") {
-                    index = parseIndex(entry, accessor, source);
-                    if (index instanceof ApplicationError) {
-                        continue;
-                    }
-                } else if (entry.meta.filename.startsWith("data_")) {
-                    const data_block = parseData(entry, accessor, source);
-                    if (data_block instanceof ApplicationError) {
-                        continue;
-                    }
-                    if (entry.meta.filename === "data_0") {
-                        data[ FileType.Ranking ] = data_block;
-                    } else if (entry.meta.filename === "data_1") {
-                        data[ FileType.Block256 ] = data_block;
-                    } else if (entry.meta.filename === "data_2") {
-                        data[ FileType.Block1k ] = data_block;
-                    } else if (entry.meta.filename === "data_3") {
-                        data[ FileType.Block4k ] = data_block;
+                const files = dirs.get(entry.meta.directory) ?? [];
+                files.push(entry);
+                dirs.set(entry.meta.directory, files);
+            }
+
+            for (const files of dirs.values()) {
+                let index: Index | undefined = undefined;
+                let evidence = "";
+
+                const data = {} as Record<FileType.Block256 | FileType.Block1k | FileType.Block4k | FileType.Ranking, DataBlock | undefined>;
+                for (const entry of files) {
+                    if (entry.meta.filename === "index") {
+                        const parsed = parseIndex(entry, accessor, source);
+                        if (parsed instanceof ApplicationError) {
+                            continue;
+                        }
+                        index = parsed;
+                        evidence = entry.meta.display_path;
+                    } else if (entry.meta.filename.startsWith("data_")) {
+                        const data_block = parseData(entry, accessor, source);
+                        if (data_block instanceof ApplicationError) {
+                            continue;
+                        }
+                        if (entry.meta.filename === "data_0") {
+                            data[ FileType.Ranking ] = data_block;
+                        } else if (entry.meta.filename === "data_1") {
+                            data[ FileType.Block256 ] = data_block;
+                        } else if (entry.meta.filename === "data_2") {
+                            data[ FileType.Block1k ] = data_block;
+                        } else if (entry.meta.filename === "data_3") {
+                            data[ FileType.Block4k ] = data_block;
+                        }
                     }
                 }
-
-                if (index === undefined || index instanceof ApplicationError) {
+                if (index === undefined) {
                     continue;
                 }
 
-                // Now parse each cache entry
                 const cache = extractCache(index, data, profile, evidence);
                 if (cache instanceof ApplicationError) {
                     continue;
                 }
+
                 values = values.concat(cache);
             }
         }

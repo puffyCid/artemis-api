@@ -355,6 +355,7 @@ export class FireFox {
      * @returns Array of paths associated with FireFox paths
      */
     private profilePath(): string[] {
+        // Try all known default Firefox paths if we are not running on a live system
         if (this.protocol !== AccessorProtocol.Host) {
             return [
                 "Users/*/AppData/Roaming/Mozilla/Firefox/Profiles/*/",
