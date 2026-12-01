@@ -17,7 +17,7 @@ import { getPlist } from "../plist";
  * @returns Array of `RecentFiles` or `MacosError`
  */
 export function recentFilesMacos(protocol = AccessorProtocol.Host, alt_path?: string[]): RecentFiles[] | MacosError {
-    const paths = alt_path ?? ["/Users/*/Library/Application Support/com.apple.sharedfilelist/*.sfl*", "/Users/*/Library/Application Support/com.apple.sharedfilelist/*/*.sfl*",];
+    const paths = alt_path ?? [ "/Users/*/Library/Application Support/com.apple.sharedfilelist/*.sfl*", "/Users/*/Library/Application Support/com.apple.sharedfilelist/*/*.sfl*", ];
     const accessor = new Accessor();
 
     let values: RecentFiles[] = [];
@@ -53,13 +53,13 @@ function parsePlistFiles(files: GlobMatch[], accessor: Accessor): RecentFiles[] 
 
         const bytes = accessor.readFileHandle(entry.handle as FileHandle);
         if (bytes instanceof FileError) {
-            console.warn!(`Could not read '${entry.meta.display_path}': ${bytes}`);
+            console.warn(`Could not read '${entry.meta.display_path}': ${bytes}`);
             continue;
         }
 
         const result = getPlist(bytes);
         if (result instanceof MacosError) {
-            console.warn!(`Could not parse '${entry.meta.display_path}': ${result}`);
+            console.warn(`Could not parse '${entry.meta.display_path}': ${result}`);
             continue;
         }
 
@@ -100,7 +100,7 @@ function parsePlistFiles(files: GlobMatch[], accessor: Accessor): RecentFiles[] 
                 };
                 value = { ...value, ...book_entry };
                 if (signing_info.length !== 0) {
-                    value = { ...value, ...signing_info[0] };
+                    value = { ...value, ...signing_info[ 0 ] };
 
                 }
                 values.push(value);
@@ -145,7 +145,7 @@ function parseBookmarkEntry(data: SharedFilelistRaw): BookmarkData[] | MacosErro
             continue;
         }
 
-        if (entry.length < 100 || entry[0] !== 98) {
+        if (entry.length < 100 || entry[ 0 ] !== 98) {
             continue;
         }
         const result = parseBookmark(new Uint8Array(entry));
@@ -170,7 +170,7 @@ function parseCodesign(data: SharedFilelistRaw): SingleRequirement[] | MacosErro
             continue;
         }
 
-        if (entry.length < 20 && entry[0] !== 250 && entry[1] !== 222 && entry[2] !== 12) {
+        if (entry.length < 20 && entry[ 0 ] !== 250 && entry[ 1 ] !== 222 && entry[ 2 ] !== 12) {
             continue;
         }
         const result = parseRequirementBlob(new Uint8Array(entry));
