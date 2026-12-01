@@ -1,3 +1,4 @@
+import { testExpectEq } from "../../../tests/error";
 import { BrowserType, ChromiumAutofill, ChromiumBookmarks, ChromiumCache, ChromiumCookies, ChromiumDips, ChromiumDownloads, ChromiumFavicons, ChromiumHistory, ChromiumLocalStorage, ChromiumLogins, ChromiumProfiles, ChromiumSession, ChromiumShortcuts, Extension, Preferences } from "../../../types/applications/chromium";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
@@ -439,3 +440,132 @@ export class Chromium {
         return text_data;
     }
 };
+
+/**
+ * Function to test the Chromium parsing
+ * This function should not be called unless you are developing the artemis-api
+ * Or want to validate the Chromium parsing
+ */
+export function testChromium(): void {
+    const epoch = "1970-01-01T00:00:00.000Z";
+    let client = new Chromium(false, AccessorProtocol.Host, "host:", BrowserType.EDGE, "../../test_data/edge");
+
+    const history = client.history(0, 100);
+    testExpectEq(history.length, 56, "history count");
+    testExpectEq(history.filter((row) => row.datetime === epoch).length, 0, "history epoch rows");
+    testExpectEq(history[ 0 ]?.version, "Unknown Version", "history version (no Last Version file)");
+    testExpectEq(client.history(50, 100).length, 6, "history offset");
+
+    const post = history.find((row) => row.url === "https://www.washingtonpost.com/latest-headlines/");
+    testExpectEq(post?.title, "Latest From The Post - The Washington Post", "history title");
+    testExpectEq(post?.visits_id, 22, "history visits_id");
+    testExpectEq(post?.visit_count, 4, "history visit_count");
+    testExpectEq(post?.visit_duration, 454561, "history visit_duration");
+    testExpectEq(post?.datetime, "2025-11-02T22:34:38.545Z", "history datetime");
+    testExpectEq(post?.evidence.startsWith("host:"), true, "history evidence");
+    testExpectEq(post?.evidence.endsWith("v141/History"), true, "history evidence file");
+    console.info("  Function history ✅");
+
+    const downloads = client.downloads(0, 100);
+    testExpectEq(downloads.length, 6, "downloads count");
+    const osquery = downloads.find((row) => row.url === "https://pkg.osquery.io/darwin/osquery-5.19.0.pkg");
+    testExpectEq(osquery?.id, 2, "downloads id");
+    testExpectEq(osquery?.downloads_url_chain_id, 2, "downloads chain id");
+    testExpectEq(osquery?.chain_index, 0, "downloads chain index");
+    testExpectEq(osquery?.target_path, "/Users/android/Downloads/osquery-5.19.0.pkg", "downloads path");
+    testExpectEq(osquery?.total_bytes, 25507645, "downloads size");
+    testExpectEq(osquery?.datetime, "2025-11-02T22:37:46.277Z", "downloads datetime");
+    const redirect = downloads.find((row) => row.id === 2 && row.chain_index === 1);
+    testExpectEq(redirect?.url, "https://pkg.osquerypackages.com/darwin/osquery-5.19.0.pkg", "downloads redirect url");
+    console.info("  Function downloads ✅");
+
+    const cookies = client.cookies(0, 500);
+    testExpectEq(cookies.length, 251, "cookies count");
+    testExpectEq(cookies.filter((row) => row.expires === epoch).length, 0, "cookies epoch expiry");
+    const ruby = cookies.find((row) => row.name === "__rubyUX");
+    testExpectEq(ruby?.host_key, "ntp.msn.com", "cookie host");
+    testExpectEq(ruby?.path, "/edge", "cookie path");
+    testExpectEq(ruby?.creation, "2025-10-15T04:41:15.168Z", "cookie creation");
+    testExpectEq(ruby?.expires, "2025-12-14T04:41:15.000Z", "cookie expiry");
+    testExpectEq(ruby?.datetime, "2025-12-14T04:41:15.000Z", "cookie datetime");
+    testExpectEq(ruby?.is_secure, false, "cookie secure");
+    testExpectEq(ruby?.is_httponly, false, "cookie httponly");
+    testExpectEq(ruby?.samesite, -1, "cookie samesite");
+    console.info("  Function cookies ✅");
+
+    const favicons = client.favicons(0, 5000);
+    testExpectEq(favicons.length, 1345, "favicons count");
+    testExpectEq(favicons.filter((row) => row.datetime === epoch).length, 0, "favicons epoch rows");
+    testExpectEq(client.favicons(0, 100).length, 100, "favicons limit");
+    testExpectEq(client.favicons(1300, 100).length, 45, "favicons offset");
+    const cyber = favicons.find((row) => row.page_url === "https://github.com/gchq/CyberChef");
+    testExpectEq(cyber?.url, "https://github.githubassets.com/favicons/favicon.svg", "favicon url");
+    testExpectEq(cyber?.datetime, "2025-11-04T00:59:37.040Z", "favicon datetime");
+    console.info("  Function favicons ✅");
+
+    const shortcuts = client.shortcuts(0, 200);
+    testExpectEq(shortcuts.length, 98, "shortcuts count");
+    const sharp = shortcuts.find((row) => row.text === "sharphound github");
+    testExpectEq(sharp?.shortcut_type, "Search History", "shortcut type");
+    testExpectEq(sharp?.datetime, "2025-09-26T23:16:28.785Z", "shortcut datetime");
+    testExpectEq(sharp?.url.startsWith("https://www.bing.com/search?q=sharphound+github"), true, "shortcut url");
+    console.info("  Function shortcuts ✅");
+
+    const dips = client.dips(0, 100);
+    testExpectEq(dips.length, 33, "dips count");
+    testExpectEq(dips.filter((row) => row.datetime === epoch).length, 0, "dips epoch rows");
+    const lib = dips.find((row) => row.site === "lib.rs");
+    testExpectEq(lib?.datetime, "2025-10-09T00:12:18.584Z", "dips datetime");
+    testExpectEq(lib?.first_user_interaction, "2025-10-09T00:12:18.584Z", "dips first interaction");
+    testExpectEq(lib?.last_user_interaction, "2025-10-09T00:15:45.200Z", "dips last interaction");
+    testExpectEq(lib?.first_site_storage, epoch, "dips missing site storage");
+    testExpectEq(lib?.last_web_authn_assertion, epoch, "dips null webauthn");
+    console.info("  Function dips ✅");
+
+    testExpectEq(client.logins(0, 100).length, 0, "logins count");
+    testExpectEq(client.autofill(0, 100).length, 0, "autofill count");
+    console.info("  Function logins and autofill ✅");
+
+    const bookmarks = client.bookmarks();
+    testExpectEq(bookmarks.length, 1, "bookmarks count");
+    testExpectEq(bookmarks[ 0 ]?.name, "Download the DuckDuckGo Browser for Mac", "bookmark name");
+    testExpectEq(bookmarks[ 0 ]?.bookmark_type, "Bookmark Bar", "bookmark type");
+    testExpectEq(bookmarks[ 0 ]?.date_added, "2025-11-02T22:47:41.328Z", "bookmark added");
+    testExpectEq(bookmarks[ 0 ]?.url, "https://duckduckgo.com/mac?origin=funnel_home_bing__hero", "bookmark url");
+
+    const extensions = client.extensions();
+    testExpectEq(extensions.length, 3, "extensions count");
+    const ublock = extensions.find((row) => row.name === "uBlock Origin");
+    testExpectEq(ublock?.extension_version, "2025.1015.67.0", "extension version");
+    testExpectEq(extensions.some((row) => row.name === "__MSG_extName__"), true, "unlocalized extension name");
+    console.info("  Function bookmarks and extensions ✅");
+
+    const prefs = client.preferences();
+    testExpectEq(prefs.length, 36, "preferences count");
+    const github = prefs.find((row) => row.url === "https://github.com:443,*");
+    testExpectEq(github?.name, "Profile 2", "preferences profile");
+    testExpectEq(github?.created_version, "140.0.3485.81", "preferences created version");
+    testExpectEq(github?.preferences_created, "2025-10-15T04:41:14.435Z", "preferences created");
+    testExpectEq(github?.exception_category, "App Banner", "preferences category");
+    testExpectEq(github?.datetime, "2025-11-02T22:37:57.577Z", "preferences datetime");
+    console.info("  Function preferences ✅");
+
+    const sessions = client.sessions();
+    testExpectEq(sessions.length, 115, "sessions count");
+    const tab = sessions.find((row) => row.url.includes("nuclear-testing-trump-energy-secretary"));
+    testExpectEq(tab?.title, "Trump energy secretary says no nuclear b", "session title");
+    testExpectEq(tab?.datetime, "2025-11-02T22:35:31.940Z", "session datetime");
+
+    const storage = client.localStorage();
+    testExpectEq(storage.length, 587, "local storage count");
+    testExpectEq(storage.some((row) => row.origin === "_https://www.cnn.com"), true, "local storage origin");
+    testExpectEq(storage.some((row) => row.origin === "_https://www.bing.com" && row.key === "eventLogQueue_Online"), true, "local storage key");
+    console.info("  Function sessions and local storage ✅");
+
+    client = new Chromium(false, AccessorProtocol.Host, "host:", BrowserType.BRAVE, "../../test_data/brave");
+    const cache = client.cache();
+    testExpectEq(cache.length, 335, "cache count");
+    testExpectEq(cache.filter((row) => row.datetime === epoch).length, 0, "cache epoch rows");
+    testExpectEq(cache.some((row) => row.message === "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js'"), true, "cache url");
+    console.info("  Function cache ✅");
+}

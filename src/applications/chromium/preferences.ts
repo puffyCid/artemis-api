@@ -148,7 +148,6 @@ interface Profile {
 function profileInfo(data: Profile, pref: Preferences): Preferences[] {
     pref.created_version = data.created_by_version ?? "";
     pref.name = data.name ?? "";
-    console.log(data);
     pref.preferences_created = webkitToIso(BigInt(data.creation_time ?? 0));
     pref.profile_id = data.edge_profile_id ?? data.enterprise_profile_guid ?? "";
 

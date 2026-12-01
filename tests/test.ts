@@ -18,6 +18,7 @@ export { testFirefox } from "../src/applications/firefox/fox";
 export { testChromiumCache } from "../src/applications/chromium/cache";
 export { testRustDeskLogs } from "../src/applications/rustdesk/logs";
 export { testRustDesk } from "../src/applications/rustdesk/rmm";
+export { testChromium } from "../src/applications/chromium/cr";
 
 /**
  * Linux exported test functions

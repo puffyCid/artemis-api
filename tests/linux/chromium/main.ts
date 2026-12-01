@@ -1,4 +1,5 @@
 import { Chromium } from "../../../mod";
+import { testChromium } from "../../test";
 
 function main() {
   console.log('Running Linux Chromium tests....');
@@ -6,16 +7,17 @@ function main() {
   const chromium_client = new Chromium();
 
   const history_hits = chromium_client.history();
-  if (history_hits.length === 0) {
-    throw "No history???";
+  if (history_hits.length !== 0 && history_hits[ 0 ]?.url === "") {
+    console.error(`Missing URL for ${history_hits[ 0 ].url}`);
+    throw "missing history url";
   }
 
-
-  const cookie_hits = chromium_client.cookies();
-  if (cookie_hits.length === 0) {
-    throw "No history???";
-  }
   console.log(' Live test passed! 🥳\n');
+  console.log(' Starting Chromium test....');
+  testChromium();
+
+  console.log(' Chromium info test passed! 🥳');
+
   console.log('All Linux Chromium tests passed! 🥳💃🕺');
 
 }
