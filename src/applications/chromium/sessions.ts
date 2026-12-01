@@ -1,4 +1,4 @@
-import { ChromiumProfiles, ChromiumSession, SessionCommand, SessionTabCommand, SessionType } from "../../../types/applications/chromium";
+import { BrowserType, ChromiumProfiles, ChromiumSession, SessionCommand, SessionTabCommand, SessionType } from "../../../types/applications/chromium";
 import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { extractUtf16String, extractUtf8String } from "../../encoding/strings";
 import { Accessor } from "../../filesystem/accessor";
@@ -35,7 +35,7 @@ export function chromiumSessions(profiles: ChromiumProfiles[], accessor: Accesso
                 session_type = SessionType.Tab;
             }
 
-            const status = parseSession(entry, session_type, profile, accessor, source);
+            const status = readSession(entry, session_type, profile, accessor, source);
             if (status instanceof ApplicationError) {
                 console.warn(`Failed to parse session for '${entry.meta.display_path}': ${status}`);
                 continue;
@@ -54,14 +54,16 @@ export function chromiumSessions(profiles: ChromiumProfiles[], accessor: Accesso
  * @param profile `ChromiumProfiles` object
  * @returns Array of `ChromiumSession` or `ApplicationError`
  */
-function parseSession(entry: FileEntry, session_type: SessionType, profile: ChromiumProfiles, accessor: Accessor, source: SourceHandle): ChromiumSession[] | ApplicationError {
+function readSession(entry: FileEntry, session_type: SessionType, profile: ChromiumProfiles, accessor: Accessor, source: SourceHandle): ChromiumSession[] | ApplicationError {
     const bytes = accessor.sourceReadFileHandle(source, entry.handle);
     if (bytes instanceof FileError) {
         return new ApplicationError(`CHROMIUM`, `Failed to read session file '${entry.meta.display_path}': ${bytes}`);
-
     }
 
+    return parseSession(bytes, session_type, profile.version, profile.browser, entry.meta.display_path);
+}
 
+function parseSession(bytes: Uint8Array, session_type: SessionType, version: string, browser: BrowserType, evidence: string): ChromiumSession[] | ApplicationError {
     const header = getHeader(bytes);
     if (header instanceof ApplicationError) {
         return header;
@@ -99,19 +101,19 @@ function parseSession(entry: FileEntry, session_type: SessionType, profile: Chro
 
     for (const session_id in session_command_values) {
         const ses: ChromiumSession = {
-            version: profile.version,
+            version,
             message: "",
             datetime: session_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
-            browser: profile.browser,
+            browser,
             timestamp_desc: "Last Active",
             artifact: "Browser Session",
-            data_type: `applications:${profile.browser.toLowerCase()}:session:entry`,
+            data_type: `applications:${browser.toLowerCase()}:session:entry`,
             session_id,
             last_active: session_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
             url: "",
             title: "",
             session_type: SessionType.Session,
-            evidence: entry.meta.display_path,
+            evidence,
         };
         for (const entry of session_command_values[ session_id ]?.commands ?? []) {
             if (entry[ SessionCommand.UpdateTabNavigation ] === undefined) {
@@ -126,19 +128,19 @@ function parseSession(entry: FileEntry, session_type: SessionType, profile: Chro
 
     for (const session_id in tab_command_values) {
         const ses: ChromiumSession = {
-            version: profile.version,
+            version,
             message: "",
             datetime: tab_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
-            browser: profile.browser,
+            browser,
             timestamp_desc: "Last Active",
             artifact: "Browser Session",
-            data_type: `applications:${profile.browser.toLowerCase()}:tab:entry`,
+            data_type: `applications:${browser.toLowerCase()}:tab:entry`,
             session_id,
             last_active: tab_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
             url: "",
             title: "",
             session_type: SessionType.Tab,
-            evidence: entry.meta.display_path,
+            evidence,
         };
         for (const entry of tab_command_values[ session_id ]?.commands ?? []) {
             if (entry[ SessionTabCommand.UpdateTabNavigation ] === undefined) {
@@ -1216,34 +1218,12 @@ function parseWindow(bytes: Uint8Array): Window | ApplicationError {
  * Or want to validate the Chromium Sessions parsing
  */
 export function testChromiumSessions(): void {
-    /*
-    const path: ChromiumProfiles = {
-        full_path: "../../test_data/edge",
-        version: "141",
-        browser: BrowserType.EDGE
-    };
-
-    const sess = chromiumSessions([ path ], PlatformType.Darwin);
-    if (sess.length !== 115) {
-        throw `Got length ${sess.length} expected 115.......chromiumSessions ❌`;
-    }
-
-    if (!sess[ 67 ]?.evidence.includes("Session_13406596695873160")) {
-        throw `Got evidence "${sess[ 67 ]?.evidence}" expected "Session_13406596695873160".......chromiumSessions ❌`;
-    }
-
-    if (sess[ 12 ]?.message !== "Session: https://www.washingtonpost.com/politics/2025/11/02/nuclear-testing-trump-energy-secretary/ | Page Title: Trump energy secretary says no nuclear b") {
-        throw `Got message "${sess[ 12 ]?.message}" expected "Session: https://www.washingtonpost.com/politics/2025/11/02/nuclear-testing-trump-energy-secretary/ | Page Title: Trump energy secretary says no nuclear b".......chromiumSessions ❌`;
-    }
-
-    if (sess[ 0 ]?.message != "Session: edge://newtab/ | Page Title: New T") {
-        throw `Got message ${sess[ 0 ]?.message} expected "Session: edge://newtab/ | Page Title: New T".......chromiumSessions ❌`;
-    }
-
-    console.info(`  Function chromiumSessions ✅`);
-
     const sess_file = "../../test_data/edge/v141/Sessions/Session_13406596486318013";
-    const results = parseSession(sess_file, SessionType.Session, path);
+    let bytes = new Accessor().readFile(sess_file);
+    if (bytes instanceof FileError) {
+        throw bytes;
+    }
+    const results = parseSession(bytes, SessionType.Session, "test", BrowserType.EDGE, sess_file);
     if (results instanceof ApplicationError) {
         throw results.message;
     }
@@ -1377,7 +1357,7 @@ export function testChromiumSessions(): void {
     }
     console.info(`  Function parseWindowsBounds ✅`);
 
-    const bytes = readFile("../../test_data/edge/v141/raw/tab_url.raw");
+    bytes = new Accessor().readFile("../../test_data/edge/v141/raw/tab_url.raw");
     if (bytes instanceof FileError) {
         throw bytes.message;
     }
@@ -1401,5 +1381,5 @@ export function testChromiumSessions(): void {
         throw `Got ID ${win.session_id} expected "1842706699".......parseWindow ❌`;
     }
     console.info(`  Function parseWindow ✅`);
-    */
+
 }
