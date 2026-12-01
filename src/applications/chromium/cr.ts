@@ -8,13 +8,40 @@ import { DirectoryTree } from "../../filesystem/tree";
 import { SystemError } from "../../system/error";
 import { Output, OutputManager } from "../../system/output";
 import { detectPlatform, PlatformType } from "../../system/systeminfo";
-import { ApplicationError, ErrorName } from "../errors";
 import { chromiumCache } from "./cache";
 import { chromiumBookmarks, chromiumExtensions } from "./json";
 import { chromiumLocalStorage } from "./level";
 import { chromiumPreferences } from "./preferences";
 import { chromiumSessions } from "./sessions";
 import { chromiumAutofill, chromiumCookies, chromiumDips, chromiumDownloads, chromiumFavicons, chromiumHistory, chromiumLogins, chromiumShortcuts } from "./sqlite";
+
+const BROWSER_PATH: Record<BrowserType, { windows: string[]; macos: string[]; linux: string[]; }> = {
+    [ BrowserType.CHROME ]: {
+        windows: [ "Users/*/AppData/Local/Google/Chrome/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Google/Chrome" ],
+        linux: [ "home/*/.config/google-chrome", "home/*/.var/app/com.google.Chrome/config/google-chrome" ],
+    },
+    [ BrowserType.EDGE ]: {
+        windows: [ "Users/*/AppData/Local/Microsoft/Edge/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Microsoft Edge" ],
+        linux: [ "home/*/.config/microsoft-edge" ],
+    },
+    [ BrowserType.CHROMIUM ]: {
+        windows: [ "Users/*/AppData/Local/Chromium/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Chromium" ],
+        linux: [ "home/*/.config/chromium", "home/*/snap/chromium/common/chromium", "home/*/.var/app/org.chromium.Chromium/config/chromium" ],
+    },
+    [ BrowserType.BRAVE ]: {
+        windows: [ "Users/*/AppData/Local/BraveSoftware/Brave-Browser/User Data" ],
+        macos: [ "Users/*/Library/Application Support/BraveSoftware/Brave-Browser" ],
+        linux: [ "home/*/.config/BraveSoftware/Brave-Browser", "home/*/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser" ],
+    },
+    [ BrowserType.COMET ]: {
+        windows: [ "Users/*/AppData/Local/Perplexity/Comet/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Perplexity/Comet" ],
+        linux: [ "home/*/.config/Perplexity/Comet" ],
+    }
+};
 
 /**
  * Class to extract Chromium browser information.  
@@ -51,7 +78,7 @@ export class Chromium {
         for (const pattern of patterns) {
             const matches = this.accessor.sourceGlobfs(this.source, pattern);
             if (matches instanceof FileError) {
-                return;
+                continue;
             }
 
             for (const entry of matches) {
@@ -109,7 +136,7 @@ export class Chromium {
                       interrupt_reason, hash, end_time, opened, last_access_time, 
                       transient, referrer, site_url, tab_url, tab_referrer_url, 
                       http_method, by_ext_id, by_ext_name, etag, last_modified, 
-                      mime_type, original_mime_type, url
+                      mime_type, original_mime_type, url,
                       chain_index, downloads_url_chains.id AS downloads_url_chain_id
                     FROM 
                       downloads 
@@ -415,31 +442,28 @@ export class Chromium {
     }
 
     private profilePath(): string[] {
-        let browser_error;
-        switch (this.browser) {
-            case BrowserType.BRAVE: {
-                browser_error = new ApplicationError(`BRAVE`, "").name;
-                break;
-            }
-            case BrowserType.CHROME: {
-                browser_error = new ApplicationError(`CHROME`, "").name;
-                break;
-            }
-            case BrowserType.COMET: {
-                browser_error = new ApplicationError(`COMET`, "").name;
-                break;
-            }
-            case BrowserType.EDGE: {
-                browser_error = new ApplicationError(`EDGE`, "").name;
-                break;
-            }
-            default: {
-                browser_error = new ApplicationError(`CHROMIUM`, "").name;
-                break;
-            }
+        const paths = BROWSER_PATH[ this.browser ];
+
+        if (this.protocol !== AccessorProtocol.Host) {
+            return [ ...paths.windows, ...paths.macos, ...paths.linux ];
         }
 
-        return this.browser_path(browser_error);
+        const platform = detectPlatform();
+        if (platform === PlatformType.Windows) {
+            const drive = getSystemDrive();
+            return paths.windows.map((path) => `${drive}\\${path.replaceAll("/", "\\")}`);
+        }
+
+        if (platform === PlatformType.Darwin) {
+            return paths.macos.map((path) => `/${path}`);
+        }
+
+        if (platform === PlatformType.Linux) {
+            return paths.linux.map((path) => `/${path}`);
+        }
+
+        console.warn(`Unsupported ${platform} platform for ${this.browser}`);
+        return [];
 
     }
 
@@ -461,71 +485,5 @@ export class Chromium {
         }
 
         return text_data;
-    }
-
-    /**
-     * Function to identify base paths to Chromium based browsers
-     * @param platform OS `PlatformType`
-     * @param browser_type Chromium based `BrowserType`
-     * @param browser_error `BrowserType` ErrorName
-     * @returns Glob to base directory for all users associated with the browser  or `ApplicationError`
-     */
-    private browser_path(browser_error: ErrorName): string[] {
-        const platform = detectPlatform();
-
-        if (platform === PlatformType.Darwin) {
-            if (this.browser === BrowserType.CHROME) {
-                return [ "/Users/*/Library/Application Support/Google/Chrome" ];
-            } else if (this.browser === BrowserType.EDGE) {
-                return [ "/Users/*/Library/Application Support/Microsoft Edge" ];
-            } else if (this.browser === BrowserType.CHROMIUM) {
-                return [ "/Users/*/Library/Application Support/Chromium" ];
-            } else if (this.browser === BrowserType.COMET) {
-                return [ "/Users/*/Library/Application Support/Perplexity/Comet" ];
-            } else if (this.browser === BrowserType.BRAVE) {
-                return [ "/Users/*/Library/Application Support/BraveSoftware/Brave-Browser" ];
-            }
-
-            console.warn(`'${browser_error}': 'Unsupported macOS browser! '${this.browser}'`);
-            return [];
-        }
-
-        if (platform === PlatformType.Linux) {
-            if (this.browser === BrowserType.CHROME) {
-                return [ "/home/*/.config/Google/Chrome" ];
-            } else if (this.browser === BrowserType.EDGE) {
-                return [ "/home/*/.config/Microsoft Edge" ];
-            } else if (this.browser === BrowserType.CHROMIUM) {
-                return [ "/home/*/.config/chromium/" ];
-            } else if (this.browser === BrowserType.COMET) {
-                return [ "/home/*/.config/Perplexity/Comet" ];
-            } else if (this.browser === BrowserType.BRAVE) {
-                return [ "/home/*/.config/BraveSoftware/Brave-Browser" ];
-            }
-
-            console.warn(`'${browser_error}': 'Unsupported Linux browser! '${this.browser}'`);
-            return [];
-        }
-
-        if (platform === PlatformType.Windows) {
-            const drive = getSystemDrive();
-            if (this.browser === BrowserType.CHROME) {
-                return [ `${drive}\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data` ];
-            } else if (this.browser === BrowserType.EDGE) {
-                return [ `${drive}\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data` ];
-            } else if (this.browser === BrowserType.CHROMIUM) {
-                return [ `${drive}\\Users\\*\\AppData\\Local\\Chromium\\User Data` ];
-            } else if (this.browser === BrowserType.COMET) {
-                return [ `${drive}\\Users\\*\\AppData\\Local\\Perplexity\\Comet\\User Data` ];
-            } else if (this.browser === BrowserType.BRAVE) {
-                return [ `${drive}\\Users\\*\\AppData\\Local\\BraveSoftware\\Brave - Browser\\User Data` ];
-            }
-
-            console.warn(`'${browser_error}': 'Unsupported Windows browser! '${this.browser}'`);
-            return [];
-        }
-
-        console.warn(`'${browser_error}': Unsupported ${platform} browser! ${this.browser}`);
-        return [];
     }
 };

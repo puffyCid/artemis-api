@@ -93,17 +93,17 @@ export function chromiumBookmarks(profiles: ChromiumProfiles[]): ChromiumBookmar
 
             try {
                 const book_json = JSON.parse(bookmark);
-                const bar = book_json[ "roots" ][ "bookmark_bar" ][ "children" ] as
+                const bar = book_json[ "roots" ]?.[ "bookmark_bar" ]?.[ "children" ] as
                     | Record<string, string | Record<string, string>[] | undefined>[]
                     | undefined;
                 hits = hits.concat(getBookmarkChildren(bar, entry.meta.display_path, profile.version, BookmarkType.Bar, profile.browser));
 
-                const other = book_json[ "roots" ][ "other" ][ "children" ] as
+                const other = book_json[ "roots" ]?.[ "other" ]?.[ "children" ] as
                     | Record<string, string | Record<string, string>[] | undefined>[]
                     | undefined;
                 hits = hits.concat(getBookmarkChildren(other, entry.meta.display_path, profile.version, BookmarkType.Other, profile.browser));
 
-                const synced = book_json[ "roots" ][ "other" ][ "synced" ] as
+                const synced = book_json[ "roots" ]?.[ "synced" ]?.[ "children" ] as
                     | Record<string, string | Record<string, string>[] | undefined>[]
                     | undefined;
                 hits = hits.concat(getBookmarkChildren(synced, entry.meta.display_path, profile.version, BookmarkType.Sync, profile.browser));
