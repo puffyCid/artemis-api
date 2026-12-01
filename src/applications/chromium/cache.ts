@@ -257,25 +257,26 @@ function parseIndex(entry: FileEntry, accessor: Accessor, source: SourceHandle):
         return new ApplicationError(`CHROMIUM`, `Failed to parse index file '${entry.meta.display_path}': ${remaining}`);
     }
 
-    const cache_bytes = take(remaining.remaining, table.value);
+    const default_table = 65536;
+    const slots = table.value === 0 ? default_table : table.value;
+
+    const cache_bytes = take(remaining.remaining, slots * 4);
     if (cache_bytes instanceof NomError) {
         return new ApplicationError(`CHROMIUM`, `Failed to parse index file cache '${entry.meta.display_path}': ${cache_bytes}`);
     }
     const cache_entries: CacheAddress[] = [];
-    const min_size = 4;
-    while (remaining.remaining.length > min_size) {
-        const value = nomUnsignedFourBytes(remaining.remaining as Uint8Array, Endian.Le);
-        if (value instanceof NomError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to parse index file cache entries '${entry.meta.display_path}': ${value}`);
-        }
-        remaining.remaining = value.remaining;
-        const cache = getCacheAddress(value.value);
-        // Not initialized
-        if (!cache.initialized) {
+    const table_data = cache_bytes.nommed as Uint8Array;
+    const view = new DataView(table_data.buffer, table_data.byteOffset, table_data.byteLength);
+    for (let offset = 0; offset < table_data.byteLength; offset += 4) {
+        const value = view.getUint32(offset, true);
+        // table value not used
+        if ((value & 0x80000000) === 0) {
             continue;
         }
-        cache_entries.push(cache);
+
+        cache_entries.push(getCacheAddress(value));
     }
+
     const index: Index = {
         sig: sig.value,
         minor_version: minor.value,
