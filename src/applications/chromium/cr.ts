@@ -464,7 +464,6 @@ export class Chromium {
 
         console.warn(`Unsupported ${platform} platform for ${this.browser}`);
         return [];
-
     }
 
     /**

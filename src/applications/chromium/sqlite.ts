@@ -662,7 +662,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
     if (db === undefined) {
         const opened = Sqlite.fromHandle(file.handle);
         if (opened instanceof ApplicationError) {
-            console.warn(`Could not open ${evidence} from ${evidence}: ${opened}`);
+            console.warn(`Could not open '${evidence}': ${opened}`);
         }
 
         db = opened instanceof ApplicationError ? null : opened;
@@ -670,7 +670,7 @@ function query(profile: ChromiumProfiles, file: FileEntry, sql: string, protocol
     }
 
     if (db === null) {
-        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${evidence}`);
+        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null`);
     }
 
     const rows = db.query(sql);

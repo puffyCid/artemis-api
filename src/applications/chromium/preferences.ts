@@ -1,4 +1,4 @@
-import { readTextFile } from "../../../mod";
+import { readTextFile } from "../../filesystem/files";
 import { ChromiumProfiles, ExceptionCategory, Preferences } from "../../../types/applications/chromium";
 import { FileError } from "../../filesystem/errors";
 import { isFileEntry } from "../../filesystem/tree";
