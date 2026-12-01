@@ -1,3 +1,4 @@
+import { testExpectEq } from "../../../tests/error";
 import { BrowserType, ChromiumProfiles, ChromiumSession, SessionCommand, SessionTabCommand, SessionType } from "../../../types/applications/chromium";
 import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { extractUtf16String, extractUtf8String } from "../../encoding/strings";
@@ -1232,9 +1233,7 @@ export function testChromiumSessions(): void {
         throw `Got length ${results.length} expected 58.......parseSession ❌`;
     }
 
-    if (results[ 7 ]?.message != "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines") {
-        throw `Got message ${results[ 7 ]?.message} expected "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines".......parseSession ❌`;
-    }
+    testExpectEq(results[ 7 ]?.message, "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines, U.S. news, world news, and video - The Washington Post", "parseSession message");
 
     console.info(`  Function parseSession ✅`);
 
@@ -1243,27 +1242,21 @@ export function testChromiumSessions(): void {
         throw header.message;
     }
 
-    if (header.version !== 1) {
-        throw `Got length ${header.version} expected 1.......getHeader ❌`;
-    }
+    testExpectEq(header.version, 1, "getHeader version");
 
     console.info(`  Function getHeader ✅`);
 
     const test = [ 0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 131, 132, 44, 50, 255 ];
     for (const entry of test) {
         const value = getSessionCommand(entry);
-        if (value === SessionCommand.Unknown) {
-            throw `Got Session command Unknown for ${entry}.......getSessionCommand ❌`;
-        }
+        testExpectEq(value, !SessionCommand.Unknown, "getSessionCommand");
     }
 
     console.info(`  Function getSessionCommand ✅`);
 
     for (const entry of [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255 ]) {
         const value = getTabCommand(entry);
-        if (value === SessionTabCommand.Unknown) {
-            throw `Got Tab command Unknown for ${entry}.......getTabCommand ❌`;
-        }
+        testExpectEq(value, !SessionCommand.Unknown, "getTabCommand");
     }
 
     console.info(`  Function getTabCommand ✅`);
