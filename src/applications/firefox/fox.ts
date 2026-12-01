@@ -76,22 +76,11 @@ export class FireFox {
      */
     public history(offset = 0, limit = 100): FirefoxHistory[] {
         const sql = `SELECT 
-                        moz_places.id AS moz_places_id, 
-                        url, 
-                        title, 
-                        rev_host, 
-                        visit_count, 
-                        hidden, 
-                        typed, 
-                        last_visit_date, 
-                        guid, 
-                        foreign_count, 
-                        url_hash, 
-                        description, 
-                        preview_image_url, 
-                        origin_id, 
-                        prefix, 
-                        host, 
+                        moz_places.id AS moz_places_id, url, title, 
+                        rev_host, visit_count, hidden, typed, 
+                        last_visit_date, guid, foreign_count, 
+                        url_hash, description, preview_image_url, 
+                        origin_id, prefix, host, 
                         moz_origins.frecency AS frequency 
                     FROM 
                         moz_places 
@@ -159,9 +148,9 @@ export class FireFox {
         // 'accessed' column was removed
 
         // Starting in at lease version 160 `persisted` may have been removed?
-        // const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time FROM origin LIMIT ${limit} OFFSET ${offset}`;
+        const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time FROM origin LIMIT ${limit} OFFSET ${offset}`;
 
-        const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin ORDER BY repository_id, origin LIMIT ${limit} OFFSET ${offset}`;
+        // const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin ORDER BY repository_id, origin LIMIT ${limit} OFFSET ${offset}`;
         return firefoxStorage(sql, this.protocol, this.profiles);
     }
 

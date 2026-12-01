@@ -111,16 +111,7 @@ export class Chromium {
      * @returns Array of `ChromiumHistory`
      */
     public history(offset = 0, limit = 100): ChromiumHistory[] {
-        const sql = `SELECT 
-                  urls.id AS id, urls.url AS url, title, 
-                  visit_count, typed_count, last_visit_time, 
-                  visits.visit_time AS visit_time, hidden, 
-                  visits.id AS visits_id, from_visit, 
-                  transition, segment_id, visit_duration, opener_visit 
-                FROM 
-                  urls 
-                JOIN visits ON urls.id = visits.url ORDER BY visits.id LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumHistory(sql, this.unfold, this.protocol, this.profiles);
+        return chromiumHistory(this.unfold, this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -322,7 +313,7 @@ export class Chromium {
         }
 
         offset = 0;
-        while (true) {
+        while (false) {
             const entries = this.downloads(offset, limit);
             if (entries.length === 0) {
                 break;
@@ -335,7 +326,7 @@ export class Chromium {
         }
 
         offset = 0;
-        while (true) {
+        while (false) {
             const entries = this.autofill(offset, limit);
             if (entries.length === 0) {
                 break;
@@ -348,7 +339,7 @@ export class Chromium {
         }
 
         offset = 0;
-        while (true) {
+        while (false) {
             const entries = this.logins(offset, limit);
             if (entries.length === 0) {
                 break;

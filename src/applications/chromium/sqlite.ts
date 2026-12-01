@@ -8,15 +8,59 @@ import { UnfoldError } from "../../unfold/error";
 import { ApplicationError } from "../errors";
 import { querySqlite, Sqlite } from "../sqlite";
 
+const TABLE_SCHEMA = new Map<string, Set<string>>();
+const DEFAULT_TIMESTAMP = "1970-01-01T00:00:00.000Z";
+
+
+/**
+ * Required history columns that must be present
+ * 
+ * Schema: Array of `[ string, "urls" | "visits", string[], boolean ]`
+ * 
+ * Composed of:
+ * 1. consistent column/key name. Ex: "title"
+ * 2. Target table.
+ * 3. Possible column names from the table. Ex: `["title", "page_title"]` get mapped to key `title`
+ * 4. boolean value if the column is required
+ * 
+ * These required columns all map to a consistent name. If the table column name changes 
+ * we can just append to the new name to the string array `string[]`
+ * 
+ * For example: if the column 'title" gets renamed to "url_title" 
+ * we just append `url_title` to the array:
+ * 
+ * `[ "title", [ "url_title", "title" ] ]`
+ */
+const HISTORY_URLS: [ string, "urls" | "visits", string[] ][] = [
+    [ "id", "urls", [ "id" ] ],
+    [ "url", "urls", [ "url" ] ],
+    [ "title", "urls", [ "title" ] ],
+    [ "visit_count", "urls", [ "visit_count" ] ],
+    [ "typed_count", "urls", [ "typed_count" ] ],
+    [ "last_visit_time", "urls", [ "last_visit_time" ] ],
+    [ "hidden", "urls", [ "hidden" ] ],
+    [ "visits_id", "visits", [ "id" ] ],
+    [ "visit_time", "visits", [ "visit_time" ] ],
+    [ "from_visit", "visits", [ "from_visit" ] ],
+    [ "transition", "visits", [ "transition" ] ],
+    [ "segment_id", "visits", [ "segment_id" ] ],
+    [ "opener_visit", "visits", [ "opener_visit" ] ]
+];
+
+/**
+ * Required columns for the history database
+ */
+const REQUIRED_HISTORY = new Set([ "id", "visits_id" ]);
+
+
 /**
  * Get Chromium history for users
- * @param sql SQL query to run
  * @param unfold Whether to enable URL unfolding
  * @param protocol `AccessorProtocol` to use
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumHistory`
  */
-export function chromiumHistory(sql: string, unfold: boolean, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumHistory[] {
+export function chromiumHistory(unfold: boolean, protocol: AccessorProtocol, profiles: ChromiumProfiles[], offset: number, limit: number): ChromiumHistory[] {
     const hits: ChromiumHistory[] = [];
     const client = unfold ? new Unfold() : undefined;
 
@@ -31,14 +75,19 @@ export function chromiumHistory(sql: string, unfold: boolean, protocol: Accessor
                 continue;
             }
 
+            const sql = historySql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
             }
 
             for (const entry of data.rows) {
-                const last_visit_time = webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
-                const visit_time = webkitToIso(BigInt(entry[ "visit_time" ] as number));
+                const last_visit_time = entry[ "last_visit_time" ] === null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
+                const visit_time = entry[ "visit_time" ] === null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "visit_time" ] as number));
                 const history_row: ChromiumHistory = {
                     id: entry[ "id" ] as number ?? 0,
                     url: entry[ "url" ] as string ?? "",
@@ -78,6 +127,26 @@ export function chromiumHistory(sql: string, unfold: boolean, protocol: Accessor
     }
 
     return hits;
+}
+
+/**
+ * Function to compose the Chromium history query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function historySql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const urls = columns(profile, file, "urls", protocol);
+    const visits = columns(profile, file, "visits", protocol);
+    const selected = resolve(HISTORY_URLS, REQUIRED_HISTORY, (table: string, column: string) => (table === "urls" ? urls : visits).has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM urls JOIN visits ON urls.id = visits.url ORDER BY visits_id LIMIT ${limit} OFFSET ${offset}`;
 }
 
 /**
@@ -182,12 +251,13 @@ export function chromiumCookies(sql: string, protocol: AccessorProtocol, profile
                 if (data instanceof ApplicationError) {
                     continue;
                 }
-
+                console.log('issue?');
+                console.log(data.rows);
                 for (const entry of data.rows) {
                     const cookie_entry: ChromiumCookies = {
                         creation: webkitToIso(BigInt(entry[ "creation_utc" ] as number)),
                         host_key: entry[ "host_key" ] as string,
-                        top_frame_site_key: entry[ "top_frame_site_key" ] as string | undefined ?? "",
+                        top_frame_site_key: entry[ "top_frame_site_key" ] as string ?? "",
                         name: entry[ "name" ] as string | undefined ?? "",
                         value: entry[ "value" ] as string | undefined ?? "",
                         encrypted_value: entry[ "encrypted_value" ] as string,
@@ -641,6 +711,56 @@ export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: 
     }
 
     return hits;
+}
+
+/**
+ * Function to search for columns in a database table
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns `Set` of columns available
+ */
+function columns(profile: ChromiumProfiles, file: FileEntry, table: string, protocol: AccessorProtocol): Set<string> {
+    const key = `${file.meta.display_path}|${table}`;
+    const cached = TABLE_SCHEMA.get(key);
+
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    const rows = query(profile, file, `PRAGMA table_info(${table})`, protocol);
+    const found = new Set(rows instanceof ApplicationError ? [] : rows.rows.map((row) => row[ "name" ] as string));
+    TABLE_SCHEMA.set(key, found);
+
+    return found;
+}
+
+/**
+ * Function to identify columns available to query
+ * @param fields Database schema to use to map columns to consistent fields
+ * @param required `Set` object listing required columns
+ * @param present Callback function to identify if a column is present
+ * @returns List of available columns or `undefined`
+ */
+function resolve(fields: [ string, string, string[] ][], required: Set<string>, present: (table: string, column: string) => boolean): string[] | undefined {
+    const selected: string[] = [];
+    for (const [ name, table, candidates ] of fields) {
+        const column = candidates.find((candidate) => present(table, candidate));
+        if (column === undefined) {
+            // Missing required column
+            if (required.has(name)) {
+                console.error(`Missing column: '${name}'`);
+                return undefined;
+            }
+            continue;
+        }
+
+        selected.push(column === name ? `${table}.${column}` : `${table}.${column} AS ${name}`);
+    }
+
+    return selected;
 }
 
 /**
