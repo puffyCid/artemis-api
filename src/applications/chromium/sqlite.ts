@@ -80,7 +80,8 @@ const DOWNLOADS: [ string, "downloads" | "downloads_url_chains", string[] ][] = 
     [ "mime_type", "downloads", [ "mime_type" ] ],
     [ "original_mime_type", "downloads", [ "original_mime_type" ] ],
     [ "url", "downloads_url_chains", [ "url" ] ],
-    [ "chain_index", "downloads_url_chains", [ "chain_index" ] ]
+    [ "chain_index", "downloads_url_chains", [ "chain_index" ] ],
+    [ "downloads_url_chain_id", "downloads_url_chains", [ "id" ] ],
 ];
 
 const REQUIRED_DOWNLOADS = new Set([ "downloads_id" ]);
@@ -105,6 +106,80 @@ const COOKIES: [ string, "cookies", string[] ][] = [
     [ "is_httponly", "cookies", [ "is_httponly", "httponly" ] ],
     [ "is_persistent", "cookies", [ "is_persistent", "persistent" ] ],
     [ "samesite", "cookies", [ "samesite", "firstpartyonly" ] ],
+];
+
+const FAVICONS: [ string, "icon_mapping" | "favicons" | "favicon_bitmaps", string[] ][] = [
+    [ "url", "favicons", [ "url" ] ],
+    [ "id", "favicons", [ "id" ] ],
+    [ "page_url", "icon_mapping", [ "page_url" ] ],
+];
+
+const SHORTCUTS: [ string, "omni_box_shortcuts", string[] ][] = [
+    [ "id", "omni_box_shortcuts", [ "id" ] ],
+    [ "text", "omni_box_shortcuts", [ "text" ] ],
+    [ "fill_into_edit", "omni_box_shortcuts", [ "fill_into_edit" ] ],
+    [ "url", "omni_box_shortcuts", [ "url" ] ],
+    [ "contents", "omni_box_shortcuts", [ "contents" ] ],
+    [ "description", "omni_box_shortcuts", [ "description" ] ],
+    [ "type", "omni_box_shortcuts", [ "type" ] ],
+    [ "keyword", "omni_box_shortcuts", [ "keyword" ] ],
+    [ "last_access_time", "omni_box_shortcuts", [ "last_access_time" ] ]
+];
+
+const DIPS: [ string, "bounces", string[] ][] = [
+    [ "site", "bounces", [ "site" ] ],
+    [ "first_bounce_time", "bounces", [ "first_bounce_time" ] ],
+    [ "last_bounce_time", "bounces", [ "last_bounce_time" ] ],
+    [ "first_site_storage_time", "bounces", [ "first_site_storage_time" ] ],
+    [ "last_site_storage_time", "bounces", [ "last_site_storage_time" ] ],
+    [ "first_stateful_bounce_time", "bounces", [ "first_stateful_bounce_time" ] ],
+    [ "last_stateful_bounce_time", "bounces", [ "last_stateful_bounce_time" ] ],
+    [ "first_user_interaction_time", "bounces", [ "first_user_activation_time", "first_user_interaction_time" ] ],
+    [ "last_user_interaction_time", "bounces", [ "last_user_activation_time", "last_user_interaction_time" ] ],
+    [ "first_web_authn_assertion_time", "bounces", [ "first_web_authn_assertion_time" ] ],
+    [ "last_web_authn_assertion_time", "bounces", [ "last_web_authn_assertion_time" ] ],
+];
+
+const LOGINS: [ string, "logins", string[] ][] = [
+    [ "id", "logins", [ "id" ] ],
+    [ "origin_url", "logins", [ "origin_url" ] ],
+    [ "action_url", "logins", [ "action_url" ] ],
+    [ "username_element", "logins", [ "username_element" ] ],
+    [ "username_value", "logins", [ "username_value" ] ],
+    [ "password_element", "logins", [ "password_element" ] ],
+    [ "password_value", "logins", [ "password_value" ] ],
+    [ "submit_element", "logins", [ "submit_element" ] ],
+    [ "signon_realm", "logins", [ "signon_realm" ] ],
+    [ "date_created", "logins", [ "date_created" ] ],
+    [ "blacklisted_by_user", "logins", [ "blacklisted_by_user" ] ],
+    [ "scheme", "logins", [ "scheme" ] ],
+    [ "password_type", "logins", [ "password_type" ] ],
+    [ "times_used", "logins", [ "times_used" ] ],
+    [ "form_data", "logins", [ "form_data" ] ],
+    [ "display_name", "logins", [ "display_name" ] ],
+    [ "icon_url", "logins", [ "icon_url" ] ],
+    [ "federation_url", "logins", [ "federation_url" ] ],
+    [ "skip_zero_click", "logins", [ "skip_zero_click" ] ],
+    [ "generation_upload_status", "logins", [ "generation_upload_status" ] ],
+    [ "possible_username_pairs", "logins", [ "possible_username_pairs" ] ],
+    [ "date_last_used", "logins", [ "date_last_used" ] ],
+    [ "moving_blocked_for", "logins", [ "moving_blocked_for" ] ],
+    [ "date_password_modified", "logins", [ "date_password_modified" ] ],
+    [ "sender_email", "logins", [ "sender_email" ] ],
+    [ "sender_name", "logins", [ "sender_name" ] ],
+    [ "date_received", "logins", [ "date_received" ] ],
+    [ "sharing_notification_display", "logins", [ "sharing_notification_displayed", "sharing_notification_display" ] ],
+    [ "keychain_identifier", "logins", [ "keychain_identifier" ] ],
+    [ "sender_profile_image_url", "logins", [ "sender_profile_image_url" ] ],
+];
+
+const AUTOFILL: [ string, "autofill", string[] ][] = [
+    [ "name", "autofill", [ "name" ] ],
+    [ "value", "autofill", [ "value" ] ],
+    [ "date_created", "autofill", [ "date_created" ] ],
+    [ "date_last_used", "autofill", [ "date_last_used" ] ],
+    [ "count", "autofill", [ "count" ] ],
+    [ "value_lower", "autofill", [ "value_lower" ] ]
 ];
 
 
@@ -200,7 +275,7 @@ function historySql(profile: ChromiumProfiles, file: FileEntry, protocol: Access
     const visits = columns(profile, file, "visits", protocol);
     const selected = resolve(HISTORY, REQUIRED_HISTORY, (table: string, column: string) => (table === "urls" ? urls : visits).has(column));
     if (selected === undefined) {
-        return undefined;
+        return selected;
     }
 
     return `SELECT ${selected.join(", ")} FROM urls JOIN visits ON urls.id = visits.url ORDER BY visits_id LIMIT ${limit} OFFSET ${offset}`;
@@ -289,7 +364,7 @@ export function chromiumDownloads(protocol: AccessorProtocol, profiles: Chromium
 }
 
 /**
- * Function to compose the Chromium cookie query
+ * Function to compose the Chromium downloads query
  * @param profile `ChromiumProfiles` object
  * @param file `FileEntry` object
  * @param protocol `AccessorProtocol` to use
@@ -302,7 +377,7 @@ function downloadsSql(profile: ChromiumProfiles, file: FileEntry, protocol: Acce
     const chains = columns(profile, file, "downloads_url_chains", protocol);
     const selected = resolve(DOWNLOADS, REQUIRED_DOWNLOADS, (table: string, column: string) => (table === "downloads" ? downloads : chains).has(column));
     if (selected === undefined) {
-        return undefined;
+        return selected;
     }
 
     return `SELECT ${selected.join(", ")} FROM downloads JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id ORDER BY downloads_id, chain_index LIMIT ${limit} OFFSET ${offset}`;
@@ -341,7 +416,7 @@ export function chromiumCookies(protocol: AccessorProtocol, profiles: ChromiumPr
                 }
                 for (const entry of data.rows) {
                     const creation = entry[ "creation_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "creation_utc" ] as number));
-                    const expires = entry[ "expires" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "expires" ] as number));
+                    const expires = entry[ "expires_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "expires_utc" ] as number));
                     const last_access = entry[ "last_access_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_access_utc" ] as number));
                     const last_update = entry[ "last_update_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_update_utc" ] as number));
 
@@ -383,11 +458,20 @@ export function chromiumCookies(protocol: AccessorProtocol, profiles: ChromiumPr
     return hits;
 }
 
+/**
+ * Function to compose the Chromium cookies query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
 function cookiesSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
     const cookie = columns(profile, file, "cookies", protocol);
     const selected = resolve(COOKIES, new Set(), (table: string, column: string) => (table === "cookies" ? cookie : new Set()).has(column));
     if (selected === undefined) {
-        return undefined;
+        return selected;
     }
 
     return `SELECT ${selected.join(", ")} FROM cookies ORDER BY creation_utc LIMIT ${limit} OFFSET ${offset}`;
@@ -401,7 +485,7 @@ function cookiesSql(profile: ChromiumProfiles, file: FileEntry, protocol: Access
  * @param query SQL query to run
  * @returns Array of `ChromiumFavicons`
  */
-export function chromiumFavicons(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumFavicons[] {
+export function chromiumFavicons(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumFavicons[] {
     const hits: ChromiumFavicons[] = [];
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/Favicons");
@@ -414,13 +498,19 @@ export function chromiumFavicons(sql: string, protocol: AccessorProtocol, profil
                 continue;
             }
 
+            const sql = faviconsSql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
             }
 
             for (const entry of data.rows) {
-                const last_update = webkitToIso(BigInt(entry[ "last_updated" ] as number));
+                const last_update = entry[ "last_updated" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_updated" ] as number));
+
                 let url = "Favicon URL Null";
                 let page_url = "Favicon Page Null";
                 let message = url;
@@ -441,7 +531,7 @@ export function chromiumFavicons(sql: string, protocol: AccessorProtocol, profil
                     datetime: last_update,
                     data_type: `applications:${profile.browser.toLowerCase()}:favicons:entry`,
                     browser: profile.browser,
-                    last_update: last_update,
+                    last_update,
                     url,
                     timestamp_desc: "Favicon Updated",
                     artifact: "Website Favicon"
@@ -455,13 +545,39 @@ export function chromiumFavicons(sql: string, protocol: AccessorProtocol, profil
 }
 
 /**
+ * Function to compose the Chromium downloads query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function faviconsSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const tables = new Map<string, Set<string>>([
+        [ "favicons", columns(profile, file, "favicons", protocol) ],
+        [ "icon_mapping", columns(profile, file, "icon_mapping", protocol) ],
+        [ "favicon_bitmaps", columns(profile, file, "favicon_bitmaps", protocol) ],
+    ]);
+
+    const selected = resolve(FAVICONS, new Set(), (table: string, column: string) => tables.get(table)?.has(column) === true);
+    if (selected === undefined) {
+        return selected;
+    }
+
+    const expressions = selected.map((expression) => expression === "favicon_bitmaps.last_updated" ? "MAX(favicon_bitmaps.last_updated) AS last_updated" : expression);
+
+    return `SELECT ${expressions.join(", ")} FROM icon_mapping JOIN favicons ON favicons.id = icon_mapping.icon_id JOIN favicon_bitmaps ON favicon_bitmaps.icon_id = favicons.id GROUP BY icon_mapping.id ORDER BY icon_mapping.id LIMIT ${limit} OFFSET ${offset}`;
+}
+
+/**
  * Get Shortcuts for websites
  * @param sql SQL query to run
  * @param protocol `AccessorProtocol` to use
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumShortcuts`
  */
-export function chromiumShortcuts(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumShortcuts[] {
+export function chromiumShortcuts(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumShortcuts[] {
     const hits: ChromiumShortcuts[] = [];
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/Shortcuts");
@@ -474,13 +590,19 @@ export function chromiumShortcuts(sql: string, protocol: AccessorProtocol, profi
                 continue;
             }
 
+            const sql = shortcutSql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
             }
 
             for (const entry of data.rows) {
-                const last_update = webkitToIso(BigInt(entry[ "last_access_time" ] as number));
+                const last_update = entry[ "last_access_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_access_time" ] as number));
+
                 let short_type = -1;
                 if (typeof entry[ "type" ] === 'number') {
                     short_type = entry[ "type" ];
@@ -514,6 +636,25 @@ export function chromiumShortcuts(sql: string, protocol: AccessorProtocol, profi
     }
 
     return hits;
+}
+
+/**
+ * Function to compose the Chromium shortcuts query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function shortcutSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const shortcuts = columns(profile, file, "omni_box_shortcuts", protocol);
+    const selected = resolve(SHORTCUTS, new Set(), (table: string, column: string) => (table === "omni_box_shortcuts" ? shortcuts : new Set()).has(column));
+    if (selected === undefined) {
+        return selected;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM omni_box_shortcuts ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
 }
 
 /**
@@ -589,7 +730,7 @@ export function getChromiumCookieType(source: number): ChromiumCookieType {
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumAutofill`
  */
-export function chromiumAutofill(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumAutofill[] {
+export function chromiumAutofill(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumAutofill[] {
     const hits: ChromiumAutofill[] = [];
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/Web Data");
@@ -602,23 +743,31 @@ export function chromiumAutofill(sql: string, protocol: AccessorProtocol, profil
                 continue;
             }
 
+            const sql = autofillSql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
             }
 
             for (const entry of data.rows) {
+                const date_created = entry[ "date_created" ] == null ? DEFAULT_TIMESTAMP : unixEpochToISO(entry[ "date_created" ] as number);
+                const date_last_used = entry[ "date_last_used" ] == null ? DEFAULT_TIMESTAMP : unixEpochToISO(entry[ "date_last_used" ] as number);
+
                 const fill_entry: ChromiumAutofill = {
                     evidence: data.evidence,
-                    date_created: unixEpochToISO(entry[ "date_created" ] as number),
-                    date_last_used: unixEpochToISO(entry[ "date_last_used" ] as number),
+                    date_created,
+                    date_last_used,
                     count: entry[ "count" ] as number,
                     name: entry[ "name" ] as string ?? "",
                     value: entry[ "value" ] as string ?? "",
                     value_lower: entry[ "value_lower" ] as string ?? "",
                     version: profile.version,
                     message: `Autofill name: ${entry[ "name" ] as string ?? ""} | value: ${entry[ "value" ] as string ?? ""}`,
-                    datetime: unixEpochToISO(entry[ "date_created" ] as number),
+                    datetime: date_created,
                     timestamp_desc: "Autofill Created",
                     artifact: "Website Autofill",
                     data_type: `applications:${profile.browser.toLowerCase()}:autofill:entry`,
@@ -633,13 +782,32 @@ export function chromiumAutofill(sql: string, protocol: AccessorProtocol, profil
 }
 
 /**
+ * Function to compose the Chromium autofill query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function autofillSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const autofill = columns(profile, file, "autofill", protocol);
+    const selected = resolve(AUTOFILL, new Set(), (table: string, column: string) => (table === "autofill" ? autofill : new Set()).has(column));
+    if (selected === undefined) {
+        return selected;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM autofill ORDER BY name LIMIT ${limit} OFFSET ${offset}`;
+}
+
+/**
  * Function to extract Autofill information from database
  * @param sql SQL query to run
  * @param protocol `AccessorProtocol` to use
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumLogins`
  */
-export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumLogins[] {
+export function chromiumLogins(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumLogins[] {
     const hits: ChromiumLogins[] = [];
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/Login Data");
@@ -652,6 +820,11 @@ export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles
                 continue;
             }
 
+            const sql = loginsSql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
@@ -659,15 +832,20 @@ export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles
 
             // Loop through logins rows
             for (const entry of data.rows) {
+                const date_created = entry[ "date_created" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "date_created" ] as number));
+                const date_last_used = entry[ "date_last_used" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "date_last_used" ] as number));
+                const date_password_modified = entry[ "date_password_modified" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "date_password_modified" ] as number));
+                const date_received = entry[ "date_received" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "date_received" ] as number));
+
                 const login_entry: ChromiumLogins = {
                     origin_url: entry[ "origin_url" ] as string,
                     signon_realm: entry[ "signon_realm" ] as string,
-                    date_created: webkitToIso(entry[ "date_created" ] as bigint),
+                    date_created,
                     blacklisted_by_user: entry[ "blacklisted_by_user" ] as number,
                     scheme: entry[ "scheme" ] as number,
                     id: entry[ "id" ] as number,
-                    date_last_used: webkitToIso(entry[ "date_last_used" ] as bigint),
-                    date_password_modified: webkitToIso(entry[ "date_password_modified" ] as bigint),
+                    date_last_used,
+                    date_password_modified,
                     sharing_notification_display: entry[ "sharing_notification_display" ] as number,
                     evidence: data.evidence,
                     action_url: entry[ "action_url" ] as string | undefined,
@@ -685,11 +863,7 @@ export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles
                     password_element: entry[ "password_element" ] as string | undefined,
                     password_type: entry[ "password_type" ] as number | undefined,
                     password_value: entry[ "password_value" ] as string | undefined,
-                    date_received: webkitToIso(
-                        typeof entry[ "date_received" ] === "undefined" || entry[ "date_received" ] === null
-                            ? 0n
-                            : entry[ "date_received" ] as bigint
-                    ),
+                    date_received,
                     sender_email: entry[ "sender_email" ] as string | undefined,
                     sender_name: entry[ "sender_name" ] as string | undefined,
                     skip_zero_click: entry[ "skip_zero_click" ] as number | undefined,
@@ -700,7 +874,7 @@ export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles
                     keychain_identifier: entry[ "keychain_identifier" ] as string | undefined,
                     version: profile.version,
                     message: entry[ "origin_url" ] as string,
-                    datetime: webkitToIso(entry[ "date_last_used" ] as bigint),
+                    datetime: date_last_used,
                     timestamp_desc: "Last Login",
                     artifact: "Website Login",
                     data_type: `applications:${profile.browser.toLowerCase()}:login:entry`,
@@ -715,13 +889,32 @@ export function chromiumLogins(sql: string, protocol: AccessorProtocol, profiles
 }
 
 /**
+ * Function to compose the Chromium logins query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function loginsSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const logins = columns(profile, file, "logins", protocol);
+    const selected = resolve(LOGINS, new Set(), (table: string, column: string) => (table === "logins" ? logins : new Set()).has(column));
+    if (selected === undefined) {
+        return selected;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM logins ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
+}
+
+/**
  * Function to extract Detect Incidental Party State (DIPS) information from database
  * @param sql SQL query to run
  * @param protocol `AccessorProtocol` to use
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumDips`
  */
-export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumDips[] {
+export function chromiumDips(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumDips[] {
     const hits: ChromiumDips[] = [];
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/DIPS");
@@ -734,6 +927,11 @@ export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: 
                 continue;
             }
 
+            const sql = dipsSql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
@@ -741,67 +939,33 @@ export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: 
 
             // Loop through logins rows
             for (const entry of data.rows) {
+                const first_bounce = entry[ "first_bounce_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "first_bounce_time" ] as number));
+                const last_bounce = entry[ "last_bounce_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_bounce_time" ] as number));
+                const first_site_storage = entry[ "first_site_storage_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "first_site_storage_time" ] as number));
+                const first_stateful_bounce = entry[ "first_stateful_bounce_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "first_stateful_bounce_time" ] as number));
+                const first_user_interaction = entry[ "first_user_interaction_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "first_user_interaction_time" ] as number));
+                const first_web_authn_assertion = entry[ "first_web_authn_assertion_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "first_web_authn_assertion_time" ] as number));
+                const last_site_storage = entry[ "last_site_storage_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_site_storage_time" ] as number));
+                const last_stateful_bounce = entry[ "last_stateful_bounce_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_stateful_bounce_time" ] as number));
+                const last_user_interaction = entry[ "last_user_interaction_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_user_interaction_time" ] as number));
+                const last_web_authn_assertion = entry[ "last_web_authn_assertion" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_web_authn_assertion" ] as number));
+
                 const dips_entry: ChromiumDips = {
                     site: entry[ "site" ] as string,
                     evidence: data.evidence,
-                    first_bounce: webkitToIso(
-                        typeof entry[ "first_bounce_time" ] === "undefined" ||
-                            entry[ "first_bounce_time" ] === null
-                            ? 0n
-                            : entry[ "first_bounce_time" ] as bigint
-                    ),
-                    last_bounce: webkitToIso(
-                        typeof entry[ "last_bounce_time" ] === "undefined" ||
-                            entry[ "last_bounce_time" ] === null
-                            ? 0n
-                            : entry[ "last_bounce_time" ] as bigint
-                    ),
-                    first_site_storage: webkitToIso(
-                        typeof entry[ "first_site_storage_time" ] === "undefined" ||
-                            entry[ "first_site_storage_time" ] === null
-                            ? 0n
-                            : entry[ "first_site_storage_time" ] as bigint
-
-                    ),
-                    first_stateful_bounce: webkitToIso(
-                        typeof entry[ "first_stateful_bounce_time" ] === "undefined" ||
-                            entry[ "first_stateful_bounce_time" ] === null
-                            ? 0n
-                            : entry[ "first_stateful_bounce_time" ] as bigint
-                    ),
-                    first_user_interaction: webkitToIso(
-                        typeof entry[ "first_user_interaction_time" ] === "undefined" ||
-                            entry[ "first_user_interaction_time" ] === null
-                            ? 0n
-                            : entry[ "first_user_interaction_time" ] as bigint
-                    ),
-                    first_web_authn_assertion: webkitToIso(
-                        entry[ "first_web_authn_assertion_time" ] === null ? 0n : entry[ "first_web_authn_assertion_time" ] as bigint),
-                    last_site_storage: webkitToIso(
-                        typeof entry[ "last_site_storage_time" ] === "undefined" ||
-                            entry[ "last_site_storage_time" ] === null
-                            ? 0n
-                            : entry[ "last_site_storage_time" ] as bigint
-                    ),
-                    last_stateful_bounce: webkitToIso(
-                        typeof entry[ "last_stateful_bounce_time" ] === "undefined" ||
-                            entry[ "last_stateful_bounce_time" ] === null
-                            ? 0n
-                            : entry[ "last_stateful_bounce_time" ] as bigint),
-                    last_user_interaction: webkitToIso(
-                        typeof entry[ "last_user_interaction_time" ] === "undefined" ||
-                            entry[ "last_user_interaction_time" ] === null
-                            ? 0n
-                            : entry[ "last_user_interaction_time" ] as bigint),
-                    last_web_authn_assertion: webkitToIso(
-                        entry[ "last_web_authn_assertion_time" ] === null ? 0n : entry[ "last_web_authn_assertion_time" ] as bigint),
+                    first_bounce,
+                    last_bounce,
+                    first_site_storage,
+                    first_stateful_bounce,
+                    first_user_interaction,
+                    first_web_authn_assertion,
+                    last_site_storage,
+                    last_stateful_bounce,
+                    last_user_interaction,
+                    last_web_authn_assertion,
                     version: profile.version,
                     message: entry[ "site" ] as string,
-                    datetime: webkitToIso(
-                        typeof entry[ "first_site_storage_time" ] === "undefined" ||
-                            entry[ "first_site_storage_time" ] === null
-                            ? 0n
-                            : entry[ "first_site_storage_time" ] as bigint),
+                    datetime: first_site_storage,
                     timestamp_desc: "First Interaction",
                     artifact: "Browser DIPS",
                     data_type: `applications:${profile.browser.toLowerCase()}:dips:entry`,
@@ -813,6 +977,25 @@ export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: 
     }
 
     return hits;
+}
+
+/**
+ * Function to compose the Chromium autofill query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function dipsSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const dips = columns(profile, file, "bounces", protocol);
+    const selected = resolve(DIPS, new Set(), (table: string, column: string) => (table === "bounces" ? dips : new Set()).has(column));
+    if (selected === undefined) {
+        return selected;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM bounces ORDER BY site LIMIT ${limit} OFFSET ${offset}`;
 }
 
 /**

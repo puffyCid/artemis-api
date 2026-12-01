@@ -141,12 +141,7 @@ export class Chromium {
      * @returns Array of `ChromiumAutofill` 
      */
     public autofill(offset = 0, limit = 100): ChromiumAutofill[] {
-        const sql = `SELECT 
-                        name, value, date_created, 
-                        date_last_used, count, 
-                        value_lower from autofill 
-                     LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumAutofill(sql, this.protocol, this.profiles);
+        return chromiumAutofill(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -156,17 +151,7 @@ export class Chromium {
      * @returns Array of `ChromiumFavicons` 
      */
     public favicons(offset = 0, limit = 100): ChromiumFavicons[] {
-        const sql = `SELECT 
-                        favicons.url AS url, 
-                        icon_mapping.page_url AS page_url, 
-                        MAX(favicon_bitmaps.last_updated) AS last_updated 
-                    FROM 
-                        icon_mapping 
-                    JOIN favicons ON favicons.id = icon_mapping.icon_id 
-                    JOIN favicon_bitmaps ON favicon_bitmaps.icon_id = favicons.id 
-                    GROUP BY icon_mapping.id 
-                    ORDER BY icon_mapping.id LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumFavicons(sql, this.protocol, this.profiles);
+        return chromiumFavicons(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -176,14 +161,7 @@ export class Chromium {
      * @returns Array of `ChromiumShortcuts` 
      */
     public shortcuts(offset = 0, limit = 100): ChromiumShortcuts[] {
-        const sql = `SELECT 
-                        id, text, fill_into_edit, url, 
-                        contents, description, type, 
-                        keyword, last_access_time 
-                     FROM omni_box_shortcuts 
-                     ORDER BY id 
-                     LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumShortcuts(sql, this.protocol, this.profiles);
+        return chromiumShortcuts(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -193,8 +171,7 @@ export class Chromium {
      * @returns Array of `ChromiumLogins` 
      */
     public logins(offset = 0, limit = 100): ChromiumLogins[] {
-        const sql = `SELECT * from logins LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumLogins(sql, this.protocol, this.profiles);
+        return chromiumLogins(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -204,8 +181,7 @@ export class Chromium {
      * @returns Array of `ChromiumDips` 
      */
     public dips(offset = 0, limit = 100): ChromiumDips[] {
-        const sql = `SELECT * from bounces LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumDips(sql, this.protocol, this.profiles);
+        return chromiumDips(this.protocol, this.profiles, limit, offset);
     }
 
     /**
