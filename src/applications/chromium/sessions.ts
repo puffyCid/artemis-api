@@ -1130,7 +1130,7 @@ function parseUpdateTabNavigation(bytes: Uint8Array): TabInfo | ApplicationError
     let remaining = title_size.remaining;
     if (title_size.value !== 0) {
         // Title data is UTF16 o.O and does NOT include end of string character
-        const title_data = take(title_size.remaining, (title_size.value + adjust));
+        const title_data = take(title_size.remaining, (title_size.value * adjust_size) + adjust);
         if (title_data instanceof NomError) {
             return new ApplicationError(`CHROMIUM`, `Failed to get update tab navigation url title: ${title_data}`);
         }

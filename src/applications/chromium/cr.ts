@@ -553,7 +553,7 @@ export function testChromium(): void {
     const sessions = client.sessions();
     testExpectEq(sessions.length, 115, "sessions count");
     const tab = sessions.find((row) => row.url.includes("nuclear-testing-trump-energy-secretary") && row.evidence.endsWith("Session_13406596486318013"));
-    testExpectEq(tab?.title, "Trump energy secretary says no nuclear b", "session title");
+    testExpectEq(tab?.title, "Trump energy secretary says no nuclear blast tests for now - The Washington Post", "session title");
     testExpectEq(tab?.datetime, "2025-11-02T22:35:31.940Z", "session datetime");
 
     const storage = client.localStorage();
