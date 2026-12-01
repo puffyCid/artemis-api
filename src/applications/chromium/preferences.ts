@@ -113,11 +113,11 @@ function zoomPrefs(data: Record<string, Record<string, Record<string, Record<str
 }
 
 interface Profile {
-    "created_by_version": string;
-    "creation_time": string;
-    "edge_profile_id": string | undefined;
-    "enterprise_profile_guid": string | undefined;
-    name: string;
+    "created_by_version"?: string;
+    "creation_time"?: string;
+    "edge_profile_id": string;
+    "enterprise_profile_guid"?: string;
+    name?: string;
     "content_settings": {
         exceptions: {
             "app_banner": Record<string, {
@@ -146,9 +146,10 @@ interface Profile {
 }
 
 function profileInfo(data: Profile, pref: Preferences): Preferences[] {
-    pref.created_version = data.created_by_version;
-    pref.name = data.name;
-    pref.preferences_created = webkitToIso(BigInt(data.creation_time));
+    pref.created_version = data.created_by_version ?? "";
+    pref.name = data.name ?? "";
+    console.log(data);
+    pref.preferences_created = webkitToIso(BigInt(data.creation_time ?? 0));
     pref.profile_id = data.edge_profile_id ?? data.enterprise_profile_guid ?? "";
 
     const values: Preferences[] = [];

@@ -110,7 +110,7 @@ const COOKIES: [ string, "cookies", string[] ][] = [
 
 const FAVICONS: [ string, "icon_mapping" | "favicons" | "favicon_bitmaps", string[] ][] = [
     [ "url", "favicons", [ "url" ] ],
-    [ "id", "favicons", [ "id" ] ],
+    [ "last_updated", "favicon_bitmaps", [ "last_updated" ] ],
     [ "page_url", "icon_mapping", [ "page_url" ] ],
 ];
 
@@ -948,7 +948,7 @@ export function chromiumDips(protocol: AccessorProtocol, profiles: ChromiumProfi
                 const last_site_storage = entry[ "last_site_storage_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_site_storage_time" ] as number));
                 const last_stateful_bounce = entry[ "last_stateful_bounce_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_stateful_bounce_time" ] as number));
                 const last_user_interaction = entry[ "last_user_interaction_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_user_interaction_time" ] as number));
-                const last_web_authn_assertion = entry[ "last_web_authn_assertion" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_web_authn_assertion" ] as number));
+                const last_web_authn_assertion = entry[ "last_web_authn_assertion_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_web_authn_assertion_time" ] as number));
 
                 const dips_entry: ChromiumDips = {
                     site: entry[ "site" ] as string,
@@ -965,7 +965,7 @@ export function chromiumDips(protocol: AccessorProtocol, profiles: ChromiumProfi
                     last_web_authn_assertion,
                     version: profile.version,
                     message: entry[ "site" ] as string,
-                    datetime: first_site_storage,
+                    datetime: first_user_interaction,
                     timestamp_desc: "First Interaction",
                     artifact: "Browser DIPS",
                     data_type: `applications:${profile.browser.toLowerCase()}:dips:entry`,
