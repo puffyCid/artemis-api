@@ -121,20 +121,7 @@ export class Chromium {
      * @returns Array of browser history
      */
     public downloads(offset = 0, limit = 100): ChromiumDownloads[] {
-        const sql = `SELECT 
-                      downloads.id AS downloads_id, guid, current_path, target_path, 
-                      start_time, received_bytes, total_bytes, state, danger_type, 
-                      interrupt_reason, hash, end_time, opened, last_access_time, 
-                      transient, referrer, site_url, tab_url, tab_referrer_url, 
-                      http_method, by_ext_id, by_ext_name, etag, last_modified, 
-                      mime_type, original_mime_type, url,
-                      chain_index, downloads_url_chains.id AS downloads_url_chain_id
-                    FROM 
-                      downloads 
-                    JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id
-                    ORDER BY downloads.id, downloads_url_chains.chain_index
-                    LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumDownloads(sql, this.protocol, this.profiles);
+        return chromiumDownloads(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -144,8 +131,7 @@ export class Chromium {
      * @returns Array of `ChromiumCookies`
      */
     public cookies(offset = 0, limit = 100): ChromiumCookies[] {
-        const sql = `SELECT * FROM cookies LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumCookies(sql, this.protocol, this.profiles);
+        return chromiumCookies(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -313,7 +299,7 @@ export class Chromium {
         }
 
         offset = 0;
-        while (false) {
+        while (true) {
             const entries = this.downloads(offset, limit);
             if (entries.length === 0) {
                 break;
@@ -326,7 +312,7 @@ export class Chromium {
         }
 
         offset = 0;
-        while (false) {
+        while (true) {
             const entries = this.autofill(offset, limit);
             if (entries.length === 0) {
                 break;
@@ -339,7 +325,7 @@ export class Chromium {
         }
 
         offset = 0;
-        while (false) {
+        while (true) {
             const entries = this.logins(offset, limit);
             if (entries.length === 0) {
                 break;

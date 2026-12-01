@@ -15,13 +15,12 @@ const DEFAULT_TIMESTAMP = "1970-01-01T00:00:00.000Z";
 /**
  * Required history columns that must be present
  * 
- * Schema: Array of `[ string, "urls" | "visits", string[], boolean ]`
+ * Schema: Array of `[ string, "urls" | "visits", string[] ]`
  * 
  * Composed of:
  * 1. consistent column/key name. Ex: "title"
  * 2. Target table.
  * 3. Possible column names from the table. Ex: `["title", "page_title"]` get mapped to key `title`
- * 4. boolean value if the column is required
  * 
  * These required columns all map to a consistent name. If the table column name changes 
  * we can just append to the new name to the string array `string[]`
@@ -31,7 +30,7 @@ const DEFAULT_TIMESTAMP = "1970-01-01T00:00:00.000Z";
  * 
  * `[ "title", [ "url_title", "title" ] ]`
  */
-const HISTORY_URLS: [ string, "urls" | "visits", string[] ][] = [
+const HISTORY: [ string, "urls" | "visits", string[] ][] = [
     [ "id", "urls", [ "id" ] ],
     [ "url", "urls", [ "url" ] ],
     [ "title", "urls", [ "title" ] ],
@@ -41,16 +40,72 @@ const HISTORY_URLS: [ string, "urls" | "visits", string[] ][] = [
     [ "hidden", "urls", [ "hidden" ] ],
     [ "visits_id", "visits", [ "id" ] ],
     [ "visit_time", "visits", [ "visit_time" ] ],
+    [ "visit_duration", "visits", [ "visit_duration" ] ],
     [ "from_visit", "visits", [ "from_visit" ] ],
     [ "transition", "visits", [ "transition" ] ],
     [ "segment_id", "visits", [ "segment_id" ] ],
-    [ "opener_visit", "visits", [ "opener_visit" ] ]
+    [ "opener_visit", "visits", [ "opener_visit" ] ],
 ];
 
 /**
  * Required columns for the history database
  */
 const REQUIRED_HISTORY = new Set([ "id", "visits_id" ]);
+
+const DOWNLOADS: [ string, "downloads" | "downloads_url_chains", string[] ][] = [
+    [ "downloads_id", "downloads", [ "id" ] ],
+    [ "guid", "downloads", [ "guid" ] ],
+    [ "current_path", "downloads", [ "current_path" ] ],
+    [ "target_path", "downloads", [ "target_path" ] ],
+    [ "start_time", "downloads", [ "start_time" ] ],
+    [ "received_bytes", "downloads", [ "received_bytes" ] ],
+    [ "total_bytes", "downloads", [ "total_bytes" ] ],
+    [ "state", "downloads", [ "state" ] ],
+    [ "danger_type", "downloads", [ "danger_type" ] ],
+    [ "interrupt_reason", "downloads", [ "interrupt_reason" ] ],
+    [ "hash", "downloads", [ "hash" ] ],
+    [ "end_time", "downloads", [ "end_time" ] ],
+    [ "opened", "downloads", [ "opened" ] ],
+    [ "last_access_time", "downloads", [ "last_access_time" ] ],
+    [ "transient", "downloads", [ "transient" ] ],
+    [ "referrer", "downloads", [ "referrer" ] ],
+    [ "site_url", "downloads", [ "site_url" ] ],
+    [ "tab_url", "downloads", [ "tab_url" ] ],
+    [ "tab_referrer_url", "downloads", [ "tab_referrer_url" ] ],
+    [ "http_method", "downloads", [ "http_method" ] ],
+    [ "by_ext_id", "downloads", [ "by_ext_id" ] ],
+    [ "by_ext_name", "downloads", [ "by_ext_name" ] ],
+    [ "etag", "downloads", [ "etag" ] ],
+    [ "last_modified", "downloads", [ "last_modified" ] ],
+    [ "mime_type", "downloads", [ "mime_type" ] ],
+    [ "original_mime_type", "downloads", [ "original_mime_type" ] ],
+    [ "url", "downloads_url_chains", [ "url" ] ],
+    [ "chain_index", "downloads_url_chains", [ "chain_index" ] ]
+];
+
+const REQUIRED_DOWNLOADS = new Set([ "downloads_id" ]);
+
+const COOKIES: [ string, "cookies", string[] ][] = [
+    [ "creation_utc", "cookies", [ "creation_utc" ] ],
+    [ "host_key", "cookies", [ "host_key" ] ],
+    [ "top_frame_site_key", "cookies", [ "top_frame_site_key" ] ],
+    [ "name", "cookies", [ "name" ] ],
+    [ "value", "cookies", [ "value" ] ],
+    [ "encrypted_value", "cookies", [ "encrypted_value" ] ],
+    [ "path", "cookies", [ "path" ] ],
+    [ "expires_utc", "cookies", [ "expires_utc" ] ],
+    [ "last_access_utc", "cookies", [ "last_access_utc" ] ],
+    [ "has_expires", "cookies", [ "has_expires" ] ],
+    [ "priority", "cookies", [ "priority" ] ],
+    [ "source_scheme", "cookies", [ "source_scheme" ] ],
+    [ "source_port", "cookies", [ "source_port" ] ],
+    [ "is_same_party", "cookies", [ "is_same_party" ] ],
+    [ "last_update_utc", "cookies", [ "last_update_utc" ] ],
+    [ "is_secure", "cookies", [ "is_secure", "secure" ] ],
+    [ "is_httponly", "cookies", [ "is_httponly", "httponly" ] ],
+    [ "is_persistent", "cookies", [ "is_persistent", "persistent" ] ],
+    [ "samesite", "cookies", [ "samesite", "firstpartyonly" ] ],
+];
 
 
 /**
@@ -86,8 +141,10 @@ export function chromiumHistory(unfold: boolean, protocol: AccessorProtocol, pro
             }
 
             for (const entry of data.rows) {
-                const last_visit_time = entry[ "last_visit_time" ] === null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
-                const visit_time = entry[ "visit_time" ] === null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "visit_time" ] as number));
+                // Check for either null or undefined ('==')
+                const last_visit_time = entry[ "last_visit_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_visit_time" ] as number));
+                const visit_time = entry[ "visit_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "visit_time" ] as number));
+
                 const history_row: ChromiumHistory = {
                     id: entry[ "id" ] as number ?? 0,
                     url: entry[ "url" ] as string ?? "",
@@ -141,13 +198,14 @@ export function chromiumHistory(unfold: boolean, protocol: AccessorProtocol, pro
 function historySql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
     const urls = columns(profile, file, "urls", protocol);
     const visits = columns(profile, file, "visits", protocol);
-    const selected = resolve(HISTORY_URLS, REQUIRED_HISTORY, (table: string, column: string) => (table === "urls" ? urls : visits).has(column));
+    const selected = resolve(HISTORY, REQUIRED_HISTORY, (table: string, column: string) => (table === "urls" ? urls : visits).has(column));
     if (selected === undefined) {
         return undefined;
     }
 
     return `SELECT ${selected.join(", ")} FROM urls JOIN visits ON urls.id = visits.url ORDER BY visits_id LIMIT ${limit} OFFSET ${offset}`;
 }
+
 
 /**
  * Get Chromium downloads for users
@@ -156,7 +214,7 @@ function historySql(profile: ChromiumProfiles, file: FileEntry, protocol: Access
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumDownloads`
  */
-export function chromiumDownloads(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumDownloads[] {
+export function chromiumDownloads(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumDownloads[] {
     const hits: ChromiumDownloads[] = [];
     for (const profile of profiles) {
         const matches = profile.tree.glob("*/History");
@@ -169,30 +227,35 @@ export function chromiumDownloads(sql: string, protocol: AccessorProtocol, profi
                 continue;
             }
 
+            const sql = downloadsSql(profile, entry, protocol, limit, offset);
+            if (sql === undefined) {
+                continue;
+            }
+
             const data = query(profile, entry, sql, protocol);
             if (data instanceof ApplicationError) {
                 continue;
             }
 
             for (const entry of data.rows) {
-                const start = webkitToIso(BigInt(entry[ "start_time" ] as number));
-                const end = webkitToIso(BigInt(entry[ "end_time" ] as number));
-                const access = webkitToIso(BigInt(entry[ "last_access_time" ] as number));
+                const start_time = entry[ "start_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "start_time" ] as number));
+                const end_time = entry[ "end_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "end_time" ] as number));
+                const last_access_time = entry[ "last_access_time" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_access_time" ] as number));
                 const download_row: ChromiumDownloads = {
                     id: entry[ "downloads_id" ] as number ?? 0,
                     guid: entry[ "guid" ] as string ?? "",
                     current_path: entry[ "current_path" ] as string ?? "",
                     target_path: entry[ "target_path" ] as string ?? "",
-                    start_time: start,
+                    start_time,
                     received_bytes: entry[ "received_bytes" ] as number ?? 0,
                     total_bytes: entry[ "total_bytes" ] as number ?? 0,
                     state: entry[ "state" ] as number ?? 0,
                     danger_type: entry[ "danger_type" ] as number ?? 0,
                     interrupt_reason: entry[ "interrupt_reason" ] as number ?? 0,
                     hash: entry[ "hash" ] as number[] ?? [],
-                    end_time: end,
+                    end_time,
                     opened: entry[ "opened" ] as number ?? 0,
-                    last_access_time: access,
+                    last_access_time,
                     transient: entry[ "transient" ] as number ?? 0,
                     referrer: entry[ "referrer" ] as string ?? "",
                     site_url: entry[ "site_url" ] as string ?? "",
@@ -211,7 +274,7 @@ export function chromiumDownloads(sql: string, protocol: AccessorProtocol, profi
                     evidence: data.evidence,
                     version: profile.version,
                     message: `${entry[ "url" ] as string ?? ""} | ${entry[ "target_path" ] as string ?? ""}`,
-                    datetime: start,
+                    datetime: start_time,
                     timestamp_desc: "File Download Start",
                     artifact: "File Download",
                     data_type: `applications:${profile.browser.toLowerCase()}:downloads:entry`,
@@ -226,13 +289,33 @@ export function chromiumDownloads(sql: string, protocol: AccessorProtocol, profi
 }
 
 /**
+ * Function to compose the Chromium cookie query
+ * @param profile `ChromiumProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @param limit How many rows to return
+ * @param offset Row offset to start at 
+ * @returns SQL query statement to run or `undefined`
+ */
+function downloadsSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const downloads = columns(profile, file, "downloads", protocol);
+    const chains = columns(profile, file, "downloads_url_chains", protocol);
+    const selected = resolve(DOWNLOADS, REQUIRED_DOWNLOADS, (table: string, column: string) => (table === "downloads" ? downloads : chains).has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM downloads JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id ORDER BY downloads_id, chain_index LIMIT ${limit} OFFSET ${offset}`;
+}
+
+/**
  * Get Chromium cookies for users
  * @param sql SQL query to run
  * @param protocol `AccessorProtocol` to use
  * @param profiles Array of `ChromiumProfiles`
  * @returns Array of `ChromiumCookies`
  */
-export function chromiumCookies(sql: string, protocol: AccessorProtocol, profiles: ChromiumProfiles[]): ChromiumCookies[] {
+export function chromiumCookies(protocol: AccessorProtocol, profiles: ChromiumProfiles[], limit: number, offset: number): ChromiumCookies[] {
     const hits: ChromiumCookies[] = [];
     const cookie_patterns = [ "*/Cookies", "*/Network/Cookies" ];
     for (const profile of profiles) {
@@ -247,25 +330,33 @@ export function chromiumCookies(sql: string, protocol: AccessorProtocol, profile
                     continue;
                 }
 
+                const sql = cookiesSql(profile, entry, protocol, limit, offset);
+                if (sql === undefined) {
+                    continue;
+                }
+
                 const data = query(profile, entry, sql, protocol);
                 if (data instanceof ApplicationError) {
                     continue;
                 }
-                console.log('issue?');
-                console.log(data.rows);
                 for (const entry of data.rows) {
+                    const creation = entry[ "creation_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "creation_utc" ] as number));
+                    const expires = entry[ "expires" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "expires" ] as number));
+                    const last_access = entry[ "last_access_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_access_utc" ] as number));
+                    const last_update = entry[ "last_update_utc" ] == null ? DEFAULT_TIMESTAMP : webkitToIso(BigInt(entry[ "last_update_utc" ] as number));
+
                     const cookie_entry: ChromiumCookies = {
-                        creation: webkitToIso(BigInt(entry[ "creation_utc" ] as number)),
-                        host_key: entry[ "host_key" ] as string,
+                        creation,
+                        host_key: entry[ "host_key" ] as string ?? "",
                         top_frame_site_key: entry[ "top_frame_site_key" ] as string ?? "",
                         name: entry[ "name" ] as string | undefined ?? "",
                         value: entry[ "value" ] as string | undefined ?? "",
                         encrypted_value: entry[ "encrypted_value" ] as string,
                         path: entry[ "path" ] as string | undefined ?? "",
-                        expires: webkitToIso(BigInt(entry[ "expires_utc" ] as number)),
+                        expires,
                         is_secure: !!(entry[ "is_secure" ] as number),
                         is_httponly: !!(entry[ "is_httponly" ] as number),
-                        last_access: webkitToIso(BigInt(entry[ "last_access_utc" ] as number)),
+                        last_access,
                         has_expires: !!(entry[ "has_expires" ] as number),
                         is_persistent: !!(entry[ "is_persistent" ] as number),
                         priority: entry[ "priority" ] as number,
@@ -273,11 +364,11 @@ export function chromiumCookies(sql: string, protocol: AccessorProtocol, profile
                         source_scheme: entry[ "source_scheme" ] as number,
                         source_port: entry[ "source_port" ] as number,
                         is_same_party: entry[ "is_same_party" ] as number | undefined ?? 0,
-                        last_update: webkitToIso(BigInt(entry[ "last_update_utc" ] as number)),
+                        last_update,
                         evidence: data.evidence,
                         version: profile.version,
                         message: `Cookie name: ${entry[ "name" ] as string} | value: ${entry[ "value" ] as string | undefined ?? ""}`,
-                        datetime: webkitToIso(BigInt(entry[ "expires_utc" ] as number)),
+                        datetime: expires,
                         timestamp_desc: "Cookie Expires",
                         artifact: "Website Cookie",
                         data_type: `applications:${profile.browser.toLowerCase()}:cookies:entry`,
@@ -290,6 +381,17 @@ export function chromiumCookies(sql: string, protocol: AccessorProtocol, profile
     }
 
     return hits;
+}
+
+function cookiesSql(profile: ChromiumProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const cookie = columns(profile, file, "cookies", protocol);
+    const selected = resolve(COOKIES, new Set(), (table: string, column: string) => (table === "cookies" ? cookie : new Set()).has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM cookies ORDER BY creation_utc LIMIT ${limit} OFFSET ${offset}`;
+
 }
 
 /**
@@ -718,8 +820,6 @@ export function chromiumDips(sql: string, protocol: AccessorProtocol, profiles: 
  * @param profile `ChromiumProfiles` object
  * @param file `FileEntry` object
  * @param protocol `AccessorProtocol` to use
- * @param limit How many rows to return
- * @param offset Row offset to start at 
  * @returns `Set` of columns available
  */
 function columns(profile: ChromiumProfiles, file: FileEntry, table: string, protocol: AccessorProtocol): Set<string> {
