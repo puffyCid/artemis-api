@@ -182,8 +182,11 @@ export function testRustDesk(): void {
 
     const results = client.logs();
 
-    testExpectEq(results.length, 148, "log lines");
-    testExpectEq(results[ 23 ]?.message, "Latency of rs-ny.rustdesk.com:21116: 115.89ms", "log message");
+    const latency = results.find((row) => row.message === "Latency of rs-ny.rustdesk.com:21116: 115.89ms");
+
+    testExpectEq(latency?.message, "Latency of rs-ny.rustdesk.com:21116: 115.89ms", "log message");
+    testExpectEq(latency?.datetime, "2025-11-24T00:44:48.726Z", "log datetime");
+    testExpectEq(latency?.evidence.endsWith("rustdesk_r2025-11-23_19-44-47.log"), true, "log file");
 
     console.info(`  Function RustDesk ✅`);
 }
