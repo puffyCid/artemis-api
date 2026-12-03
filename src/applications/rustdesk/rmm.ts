@@ -1,6 +1,7 @@
 import { Accessor, PlatformType, readTextFile } from "../../../mod";
 import { RustDeskLogs, RustDeskProfiles } from "../../../types/applications/rustdesk";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
+import { getSystemDrive } from "../../environment/env";
 import { FileError } from "../../filesystem/errors";
 import { DirectoryTree } from "../../filesystem/tree";
 import { detectPlatform } from "../../system/systeminfo";
@@ -105,11 +106,30 @@ export class RustDesk {
             return [ RUSTDESK_PATHS[ 0 ].path, RUSTDESK_PATHS[ 1 ].path, RUSTDESK_PATHS[ 2 ].path ];
         }
 
-        const roots = this.protocol === AccessorProtocol.Host && this.platform !== PlatformType.Unknown
-            ? [ RUSTDESK_PATHS[ this.platform ].path ]
-            : [ RUSTDESK_PATHS[ 0 ].path, RUSTDESK_PATHS[ 1 ].path, RUSTDESK_PATHS[ 2 ].path ];
+        if (this.platform === PlatformType.Unknown) {
+            console.warn(`Unsupported RustDesk platform`);
+            return [];
+        }
 
-        return roots;
+        return [ this.prefix(RUSTDESK_PATHS[ this.platform ].path) ];
+    }
+
+
+    /**
+     * Validate the path separators if running on live system
+     * @param path Path associated with RustDesk file
+     * @returns Correct path with separator
+     */
+    private prefix(path: string): string {
+        if (this.protocol !== AccessorProtocol.Host) {
+            return path;
+        }
+
+        if (this.platform === PlatformType.Windows) {
+            return `${getSystemDrive()}\\${path.replaceAll("/", "\\")}`;
+        }
+
+        return `/${path}`;
     }
 
     /**
