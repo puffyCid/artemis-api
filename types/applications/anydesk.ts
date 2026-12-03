@@ -5,6 +5,8 @@ export interface AnyDeskProfile {
     version: string;
     account: string;
     id: string;
+    configs: string[];
+    traces: string[];
 }
 
 /**

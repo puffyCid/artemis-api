@@ -1222,19 +1222,15 @@ export function testChromiumSessions(): void {
     const sess_file = "../../test_data/edge/v141/Sessions/Session_13406596486318013";
     let bytes = new Accessor().readFile(sess_file);
     if (bytes instanceof FileError) {
-        throw bytes;
+        throw bytes.message;
     }
     const results = parseSession(bytes, SessionType.Session, "test", BrowserType.EDGE, sess_file);
     if (results instanceof ApplicationError) {
         throw results.message;
     }
 
-    if (results.length !== 58) {
-        throw `Got length ${results.length} expected 58.......parseSession ❌`;
-    }
-
+    testExpectEq(results.length, 58, "parseSession count");
     testExpectEq(results[ 7 ]?.message, "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines, U.S. news, world news, and video - The Washington Post", "parseSession message");
-
     console.info(`  Function parseSession ✅`);
 
     const header = getHeader(new Uint8Array([ 0, 0, 0, 0, 1, 0, 0, 0 ]));
@@ -1243,111 +1239,137 @@ export function testChromiumSessions(): void {
     }
 
     testExpectEq(header.version, 1, "getHeader version");
-
     console.info(`  Function getHeader ✅`);
 
-    const test = [ 0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 131, 132, 44, 50, 255 ];
-    for (const entry of test) {
-        const value = getSessionCommand(entry);
-        testExpectEq(value, !SessionCommand.Unknown, "getSessionCommand");
+    const session_commands: [ number, SessionCommand ][] = [
+        [ 0, SessionCommand.TabWindow ],
+        [ 1, SessionCommand.WindowBounds ],
+        [ 2, SessionCommand.TabIndexInWindow ],
+        [ 3, SessionCommand.Unknown ],
+        [ 5, SessionCommand.TabNavigationPathPrunedFromBack ],
+        [ 6, SessionCommand.UpdateTabNavigation ],
+        [ 7, SessionCommand.SelectedNavigationIndex ],
+        [ 8, SessionCommand.SelectedTabInIndex ],
+        [ 9, SessionCommand.WindowType ],
+        [ 10, SessionCommand.WindowBounds2 ],
+        [ 11, SessionCommand.TabNavigationPathPrunedFromFront ],
+        [ 12, SessionCommand.PinnedState ],
+        [ 13, SessionCommand.ExtensionAppID ],
+        [ 14, SessionCommand.WindowBounds3 ],
+        [ 15, SessionCommand.WindowAppName ],
+        [ 16, SessionCommand.TabClosed ],
+        [ 17, SessionCommand.WindowClosed ],
+        [ 18, SessionCommand.TabUserAgentOverride ],
+        [ 19, SessionCommand.SessionStorageAssociated ],
+        [ 20, SessionCommand.ActiveWindow ],
+        [ 21, SessionCommand.LastActiveTime ],
+        [ 22, SessionCommand.WindowWorkspace ],
+        [ 23, SessionCommand.WindowWorkspace2 ],
+        [ 24, SessionCommand.TabNavigationPathPruned ],
+        [ 25, SessionCommand.TabGroup ],
+        [ 26, SessionCommand.TabGroupMetadata ],
+        [ 27, SessionCommand.TabGroupMetadata2 ],
+        [ 28, SessionCommand.TabGuid ],
+        [ 29, SessionCommand.TabUserAgentOverride2 ],
+        [ 30, SessionCommand.TabData ],
+        [ 31, SessionCommand.WindowUserTitle ],
+        [ 32, SessionCommand.WindowVisibleOnAllWorkspaces ],
+        [ 33, SessionCommand.AddTabExtraData ],
+        [ 34, SessionCommand.AddWindowExtraData ],
+        [ 35, SessionCommand.PlatformSessionId ],
+        [ 36, SessionCommand.SplitTab ],
+        [ 37, SessionCommand.SplitTabData ],
+        [ 44, SessionCommand.EdgeCommand3 ],
+        [ 50, SessionCommand.EdgeCommand4 ],
+        [ 131, SessionCommand.EdgeCommand ],
+        [ 132, SessionCommand.EdgeCommand2 ],
+        [ 255, SessionCommand.CommandStorageBackend ],
+    ];
+    for (const [ id, command ] of session_commands) {
+        testExpectEq(getSessionCommand(id), command, `getSessionCommand ${id}`);
     }
-
     console.info(`  Function getSessionCommand ✅`);
 
-    for (const entry of [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255 ]) {
-        const value = getTabCommand(entry);
-        testExpectEq(value, !SessionCommand.Unknown, "getTabCommand");
+    const tab_commands: [ number, SessionTabCommand ][] = [
+        [ 0, SessionTabCommand.Unknown ],
+        [ 1, SessionTabCommand.UpdateTabNavigation ],
+        [ 2, SessionTabCommand.RestoredEntry ],
+        [ 3, SessionTabCommand.WindowDeprecated ],
+        [ 4, SessionTabCommand.SelectedNavigtionInTab ],
+        [ 5, SessionTabCommand.PinnedState ],
+        [ 6, SessionTabCommand.ExtensionAppID ],
+        [ 7, SessionTabCommand.WindowAppName ],
+        [ 8, SessionTabCommand.TabUserAgentOverride ],
+        [ 9, SessionTabCommand.Window ],
+        [ 10, SessionTabCommand.TabGroupData ],
+        [ 11, SessionTabCommand.TabUserAgentOverride2 ],
+        [ 12, SessionTabCommand.WindowUserTitle ],
+        [ 13, SessionTabCommand.CreateGroup ],
+        [ 14, SessionTabCommand.AddTabExtraData ],
+        [ 255, SessionTabCommand.CommandStorageBackend ],
+    ];
+    for (const [ id, command ] of tab_commands) {
+        testExpectEq(getTabCommand(id), command, `getTabCommand ${id}`);
     }
-
     console.info(`  Function getTabCommand ✅`);
 
     const comm: Record<string, CommandValues> = {};
     parseSessionCommand(SessionCommand.TabWindow, new Uint8Array([ 1, 0, 0, 0, 2, 0, 0, 0 ]), comm);
-    if (!JSON.stringify(comm).includes("TabWindow")) {
-        throw `Got Session command ${JSON.stringify(comm)} wanted "TabWindow".......parseSessionCommand ❌`;
-    }
-
+    testExpectEq(JSON.stringify(comm).includes("TabWindow"), true, "parseSessionCommand");
     console.info(`  Function parseSessionCommand ✅`);
 
     const tab: Record<string, CommandValues> = {};
     parseTabCommand(SessionTabCommand.SelectedNavigtionInTab, new Uint8Array([ 1, 0, 0, 0, 2, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0 ]), tab);
-    if (!JSON.stringify(tab).includes("SelectedNavigationInTab")) {
-        throw `Got Session command ${JSON.stringify(tab)} wanted "SelectedNavigationInTab".......parseTabCommand ❌`;
-    }
-
+    testExpectEq(JSON.stringify(tab).includes("SelectedNavigationInTab"), true, "parseTabCommand");
     console.info(`  Function parseTabCommand ✅`);
 
     let info = parseWindowType(new Uint8Array([ 1, 0, 0, 0, 2, 0, 0, 0 ]));
     if (info instanceof ApplicationError) {
         throw info.message;
     }
-
-    if (info.index !== 2) {
-        throw `Got index ${info.index} expected 2.......parseWindowType ❌`;
-    }
-
+    testExpectEq(info.index, 2, "parseWindowType index");
     console.info(`  Function parseWindowType ✅`);
 
     info = parseWindowAppName(new Uint8Array([ 8, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 ]));
     if (info instanceof ApplicationError) {
         throw info.message;
     }
-
-    if (info.index !== 2) {
-        throw `Got index ${info.index} expected 2.......parseWindowAppName ❌`;
-    }
-
+    testExpectEq(info.index, 2, "parseWindowAppName index");
     console.info(`  Function parseWindowAppName ✅`);
 
     const tab_group = parseTabGroup(new Uint8Array([ 8, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0 ]));
     if (tab_group instanceof ApplicationError) {
         throw tab_group.message;
     }
-
-    if (tab_group.length !== 4) {
-        throw `Got index ${tab_group.length} expected 4.......parseTabGroup ❌`;
-    }
-
+    testExpectEq(tab_group.length, 4, "parseTabGroup length");
     console.info(`  Function parseTabGroup ✅`);
 
     const url_bytes = parseSessionStorageAssociated(new Uint8Array([ 44, 0, 0, 0, 208, 120, 213, 109, 36, 0, 0, 0, 97, 102, 100, 99, 50, 50, 54, 100, 95, 99, 55, 57, 51, 95, 52, 97, 51, 52, 95, 97, 49, 51, 50, 95, 50, 100, 102, 100, 99, 99, 50, 53, 56, 97, 57, 50 ]));
     if (url_bytes instanceof ApplicationError) {
         throw url_bytes.message;
     }
-
-    if (url_bytes.value !== "afdc226d_c793_4a34_a132_2dfdcc258a92") {
-        throw `Got value ${url_bytes.value} expected "afdc226d_c793_4a34_a132_2dfdcc258a92".......parseSessionStorageAssociated ❌`;
-    }
+    testExpectEq(url_bytes.value, "afdc226d_c793_4a34_a132_2dfdcc258a92", "parseSessionStorageAssociated");
     console.info(`  Function parseSessionStorageAssociated ✅`);
 
     const last_active = parseLastActive(new Uint8Array([ 81, 121, 213, 109, 0, 0, 0, 0, 59, 250, 123, 137, 58, 161, 47, 0 ]));
     if (last_active instanceof ApplicationError) {
         throw last_active.message;
     }
-
-    if (last_active.last_active !== "2025-11-02T22:38:12.179Z") {
-        throw `Got time ${last_active.last_active} expected "2025-11-02T22:38:12.179Z".......parseLastActive ❌`;
-    }
+    testExpectEq(last_active.last_active, "2025-11-02T22:38:12.179Z", "parseLastActive");
     console.info(`  Function parseLastActive ✅`);
 
     const session_id = parseSessionId(new Uint8Array([ 1, 0, 0, 0 ]));
     if (session_id instanceof ApplicationError) {
         throw session_id.message;
     }
-
-    if (session_id !== 1) {
-        throw `Got ID ${session_id} expected "1".......parseSessionId ❌`;
-    }
+    testExpectEq(session_id, 1, "parseSessionId");
     console.info(`  Function parseSessionId ✅`);
 
     const navigate = parseWindowsBounds(new Uint8Array([ 11, 121, 213, 109, 22, 0, 0, 0, 22, 0, 0, 0, 0, 15, 0, 0, 56, 4, 0, 0, 1, 0, 0, 0 ]));
     if (navigate instanceof ApplicationError) {
         throw navigate.message;
     }
-
-    if (navigate.session_id !== 1842706699) {
-        throw `Got ID ${navigate.session_id} expected "1842706699".......parseWindowsBounds ❌`;
-    }
+    testExpectEq(navigate.session_id, 1842706699, "parseWindowsBounds");
     console.info(`  Function parseWindowsBounds ✅`);
 
     bytes = new Accessor().readFile("../../test_data/edge/v141/raw/tab_url.raw");
@@ -1359,20 +1381,14 @@ export function testChromiumSessions(): void {
     if (tab_url instanceof ApplicationError) {
         throw tab_url.message;
     }
-
-    if (tab_url.url != "edge://newtab/") {
-        throw `Got URL ${tab_url.url} expected "edge://newtab/".......parseUpdateTabNavigation ❌`;
-    }
+    testExpectEq(tab_url.url, "edge://newtab/", "parseUpdateTabNavigation");
     console.info(`  Function parseUpdateTabNavigation ✅`);
 
     const win = parseWindow(new Uint8Array([ 11, 121, 213, 109, 22, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]));
     if (win instanceof ApplicationError) {
         throw win.message;
     }
-
-    if (win.session_id !== 1842706699) {
-        throw `Got ID ${win.session_id} expected "1842706699".......parseWindow ❌`;
-    }
+    testExpectEq(win.session_id, 1842706699, "parseWindow");
     console.info(`  Function parseWindow ✅`);
-
 }
+

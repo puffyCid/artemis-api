@@ -4,8 +4,7 @@
 export { testLevelLdb } from "../src/applications/leveldb/table";
 export { testLevelWal } from "../src/applications/leveldb/wal";
 export { testRecentFiles } from "../src/applications/libreoffice";
-export { testReadTrace } from "../src/applications/anydesk/trace";
-export { testReadConfig } from "../src/applications/anydesk/conf";
+export { AnyDesk } from "../src/applications/anydesk/rmm";
 export { testReadOdlFiles } from "../src/applications/onedrive/odl";
 export { testOneDrive } from "../src/applications/onedrive/onedrive";
 export { testExtractSyncEngine } from "../src/applications/onedrive/sqlite";

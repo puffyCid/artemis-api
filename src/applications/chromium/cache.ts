@@ -1,6 +1,7 @@
 import { Accessor, } from "../../../mod";
+import { testExpectEq } from "../../../tests/error";
 import { CacheFlag, CacheState, ChromiumCache, ChromiumProfiles } from "../../../types/applications/chromium";
-import { AccessorReader, FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
+import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { extractUtf8String } from "../../encoding/strings";
 import { FileError } from "../../filesystem/errors";
 import { Reader } from "../../filesystem/reader";
@@ -838,131 +839,103 @@ export function testChromiumCache(): void {
     let data_path = "../../test_data/brave/v143.1.85.11/Cache/Cache_Data/data_3";
     let bytes = new Accessor().readFile(data_path);
     if (bytes instanceof FileError) {
-        throw bytes;
+        throw bytes.message;
     }
-    let reader = new Reader(new Accessor().openReader(data_path) as AccessorReader);
+    let opened = new Accessor().openReader(data_path);
+    if (opened instanceof FileError) {
+        throw opened.message;
+    }
+    let reader = new Reader(opened);
     let data = parseData(bytes, reader, data_path);
     if (data instanceof ApplicationError) {
-        throw data;
+        throw data.message;
     }
-    const response_block = 408;
-    const headers = getResponseCache(response_block, data);
+
+    const headers = getResponseCache(408, data);
     if (headers instanceof ApplicationError) {
-        throw headers;
+        throw headers.message;
     }
 
-    if (headers.hash !== 4536) {
-        throw `Got header hash ${headers.hash} expected "4536".......getResponseCache ❌`;
-    }
-
-    if (headers.request !== "2025-12-16T22:18:30.135Z") {
-        throw `Got header request ${headers.request} expected "2025-12-16T22:18:30.135Z".......getResponseCache ❌`;
-    }
-
-    if (headers.headers.length !== 24) {
-        throw `Got header length ${headers.request.length} expected "24".......getResponseCache ❌`;
-    }
+    testExpectEq(headers.hash, 4536, "getResponseCache hash");
+    testExpectEq(headers.request, "2025-12-16T22:18:30.135Z", "getResponseCache request");
+    testExpectEq(headers.headers.length, 24, "getResponseCache headers");
 
     console.info(`  Function getResponseCache ✅`);
 
-    if (getFlag(1) !== CacheFlag.Parent) {
-        throw `Got cache flag ${getFlag(1)} expected "Parent".......getFlag ❌`;
-    }
-
-    if (getFlag(2) !== CacheFlag.Child) {
-        throw `Got cache flag ${getFlag(2)} expected "Child".......getFlag ❌`;
-    }
+    testExpectEq(getFlag(1), CacheFlag.Parent, "getFlag parent");
+    testExpectEq(getFlag(2), CacheFlag.Child, "getFlag child");
+    testExpectEq(getFlag(0), CacheFlag.Unknown, "getFlag unknown");
 
     console.info(`  Function getFlag ✅`);
 
-    if (getState(0) !== CacheState.Normal) {
-        throw `Got cache state ${getState(0)} expected "Normal".......getState ❌`;
-    }
-
-    if (getState(1) !== CacheState.Evicted) {
-        throw `Got cache state ${getState(1)} expected "Evicted".......getState ❌`;
-    }
-
-    if (getState(2) !== CacheState.Doomed) {
-        throw `Got cache state ${getState(2)} expected "Doomed".......getState ❌`;
-    }
+    testExpectEq(getState(0), CacheState.Normal, "getState normal");
+    testExpectEq(getState(1), CacheState.Evicted, "getState evicted");
+    testExpectEq(getState(2), CacheState.Doomed, "getState doomed");
+    testExpectEq(getState(3), CacheState.Unknown, "getState unknown");
 
     console.info(`  Function getState ✅`);
 
     data_path = "../../test_data/brave/v143.1.85.11/Cache/Cache_Data/data_1";
     bytes = new Accessor().readFile(data_path);
     if (bytes instanceof FileError) {
-        throw bytes;
+        throw bytes.message;
     }
-    reader = new Reader(new Accessor().openReader(data_path) as AccessorReader);
+    opened = new Accessor().openReader(data_path);
+    if (opened instanceof FileError) {
+        throw opened.message;
+    }
+    reader = new Reader(opened);
     data = parseData(bytes, reader, data_path);
     if (data instanceof ApplicationError) {
-        throw data;
+        throw data.message;
     }
-    const entry_block = 249;
-    const entry = getCacheEntry(entry_block, data);
+    testExpectEq(data.block_size, 256, "parseData block size");
+
+    console.info(`  Function parseData ✅`);
+
+    const entry = getCacheEntry(249, data);
     if (entry instanceof ApplicationError) {
-        throw entry;
+        throw entry.message;
     }
 
-    if (entry.hash !== 475660310) {
-        throw `Got entry hash ${entry.hash} expected "475660310".......getCacheEntry ❌`;
-    }
-
-    if (entry.created !== "2025-12-16T22:18:30.134Z") {
-        throw `Got entry created ${entry.created} expected "2025-12-16T22:18:30.134Z".......getCacheEntry ❌`;
-    }
-
-    if (entry.url !== "1/0/_dk_https://brave.com https://brave.com https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js") {
-        throw `Got entry url ${entry.url} expected "1/0/_dk_https://brave.com https://brave.com https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js".......getCacheEntry ❌`;
-    }
+    testExpectEq(entry.hash, 475660310, "getCacheEntry hash");
+    testExpectEq(entry.created, "2025-12-16T22:18:30.134Z", "getCacheEntry created");
+    testExpectEq(entry.url, "1/0/_dk_https://brave.com https://brave.com https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js", "getCacheEntry url");
 
     console.info(`  Function getCacheEntry ✅`);
+
+    const addr = getCacheAddress(3238199704);
+    testExpectEq(addr.block_number, 408, "getCacheAddress block");
+    testExpectEq(addr.initialized, true, "getCacheAddress initialized");
+    console.info(`  Function getCacheAddress ✅`);
+
+    const file_types: [ number, FileType ][] = [
+        [ 0, FileType.External ],
+        [ 1, FileType.Ranking ],
+        [ 2, FileType.Block256 ],
+        [ 3, FileType.Block1k ],
+        [ 4, FileType.Block4k ],
+        [ 5, FileType.BlockFiles ],
+        [ 6, FileType.BlockEntries ],
+        [ 7, FileType.BlockEvicted ],
+        [ 8, FileType.Unknown ],
+    ];
+    for (const [ id, file_type ] of file_types) {
+        testExpectEq(getFileType(id), file_type, `getFileType ${id}`);
+    }
+    console.info(`  Function getFileType ✅`);
 
     const index_path = "../../test_data/brave/v143.1.85.11/Cache/Cache_Data/index";
     bytes = new Accessor().readFile(index_path);
     if (bytes instanceof FileError) {
-        throw bytes;
+        throw bytes.message;
     }
     const index = parseIndex(bytes, index_path);
     if (index instanceof ApplicationError) {
-        throw index;
+        throw index.message;
     }
 
-    if (data.block_size !== 256) {
-        throw `Got data block size ${data.block_size} expected "256".......parseData ❌`;
-    }
-
-    console.info(`  Function parseData ✅`);
-
-    const addr = getCacheAddress(3238199704);
-    if (addr.block_number !== 408) {
-        throw `Got address block size ${addr.block_number} expected "408".......getCacheAddress ❌`;
-    }
-
-    if (addr.initialized !== true) {
-        throw `Got address initialized ${addr.initialized} expected "true".......getCacheAddress ❌`;
-    }
-
-    console.info(`  Function getCacheAddress ✅`);
-
-    const file_type = [ 0, 1, 2, 3, 4, 5, 6, 7 ];
-    for (const entry of file_type) {
-        if (getFileType(entry) === FileType.Unknown) {
-            throw entry;
-        }
-    }
-
-    console.info(`  Function getFileType ✅`);
-
-    if (index.created !== "2025-12-16T22:18:27.220Z") {
-        throw `Got index created ${index.created} expected "2025-12-16T22:18:27.220Z".......parseIndex ❌`;
-    }
-
-    if (index.entries !== 334) {
-        throw `Got index entries ${index.entries} expected "334".......parseIndex ❌`;
-    }
-
+    testExpectEq(index.created, "2025-12-16T22:18:27.220Z", "parseIndex created");
+    testExpectEq(index.entries, 334, "parseIndex entries");
     console.info(`  Function parseIndex ✅`);
-
 }

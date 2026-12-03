@@ -1,4 +1,5 @@
 import { Accessor, PlatformType, readTextFile } from "../../../mod";
+import { testExpectEq } from "../../../tests/error";
 import { AnyDeskProfile, Config, TraceEntry } from "../../../types/applications/anydesk";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
@@ -7,6 +8,39 @@ import { DirectoryTree } from "../../filesystem/tree";
 import { detectPlatform } from "../../system/systeminfo";
 import { readConfig } from "./conf";
 import { readTrace } from "./trace";
+
+interface AnyDeskLocation {
+    path: string;
+    configs: string[];
+    traces: string[];
+}
+
+const SERVICE_FILES = { configs: [ "*.conf" ], traces: [ "*.trace" ] };
+//const SERVICE_FILES = { configs: [ "*.conf" ], traces: [ "*.trace" ] };
+const LOG_FILES = { configs: [], traces: [ "anydesk*.trace" ] };
+
+const ANYDESK_PATHS: Record<PlatformType.Darwin | PlatformType.Windows | PlatformType.Linux, { user: AnyDeskLocation[], system: AnyDeskLocation[]; }> = {
+    [ PlatformType.Windows ]: {
+        user: [ { path: "Users/*/AppData/Roaming/AnyDesk", ...SERVICE_FILES } ],
+        system: [ { path: "ProgramData/AnyDesk", ...SERVICE_FILES } ],
+    },
+    [ PlatformType.Darwin ]: {
+        user: [ { path: "Users/*/.anydesk", ...SERVICE_FILES } ],
+        system: [
+            { path: "etc/anydesk", ...SERVICE_FILES },
+            { path: "private/var/log", ...LOG_FILES } ]
+    },
+    [ PlatformType.Linux ]: {
+        user: [
+            { path: "home/*/.anydesk", ...SERVICE_FILES },
+            { path: "root/.anydesk", ...SERVICE_FILES }
+        ],
+        system: [
+            { path: "etc/anydesk", ...SERVICE_FILES },
+            { path: "var/log", ...LOG_FILES }
+        ]
+    }
+};
 
 /**
  * Class to parse AnyDesk data
@@ -28,38 +62,43 @@ export class AnyDesk {
      */
     constructor (protocol = AccessorProtocol.Host, source_path = "host:", alt_path?: string) {
         this.protocol = protocol;
-        const pattern = alt_path ?? this.profilePath();
+        this.platform = detectPlatform();
 
         this.source = this.accessor.openSource(source_path, this.protocol);
         if (this.source instanceof FileError) {
             return;
         }
 
-        const matches = this.accessor.sourceGlobfs(this.source, pattern);
-        if (matches instanceof FileError) {
-            return;
-        }
-
-        for (const entry of matches) {
-            // We want the base directory for AnyDesk artifacts
-            if (entry.meta.kind !== EntryKind.Directory) {
-                continue;
+        const locations: AnyDeskLocation[] = alt_path !== undefined ? [ { path: alt_path, configs: [ "*.conf" ], traces: [ "*.trace" ] } ] : this.profilePath();
+        for (const location of locations) {
+            const matches = this.accessor.sourceGlobfs(this.source, location.path);
+            if (matches instanceof FileError) {
+                return;
             }
 
-            const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
-            if (tree instanceof FileError) {
-                continue;
+            for (const entry of matches) {
+                // We want the base directory for AnyDesk artifacts
+                if (entry.meta.kind !== EntryKind.Directory) {
+                    continue;
+                }
+
+                const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
+                if (tree instanceof FileError) {
+                    continue;
+                }
+
+                const version_account = this.version(tree);
+                const profile: AnyDeskProfile = {
+                    tree,
+                    version: version_account.version,
+                    account: version_account.account,
+                    id: this.id(tree),
+                    configs: location.configs,
+                    traces: location.traces,
+                };
+
+                this.profiles.push(profile);
             }
-
-            const version_account = this.version(tree);
-            const profile: AnyDeskProfile = {
-                tree,
-                version: version_account.version,
-                account: version_account.account,
-                id: this.id(tree),
-            };
-
-            this.profiles.push(profile);
         }
     }
 
@@ -68,21 +107,9 @@ export class AnyDesk {
      * @returns Array of `TraceEntry`
      */
     public traceFiles(): TraceEntry[] {
-        const patterns: string[] = [];
-        if (this.platform === PlatformType.Windows) {
-            patterns.push("Users\\*\\AppData\\Roaming\\AnyDesk\\*.trace");
-            patterns.push("ProgramData\\AnyDesk\\*.trace");
-        } else if (this.platform === PlatformType.Darwin) {
-            patterns.push("Users/*/.anydesk/*.trace");
-            patterns.push("var/log/*.trace");
-        } else {
-            patterns.push("home/*/.anydesk/*.trace");
-            patterns.push("var/log/*.trace");
-        }
-
         const results: TraceEntry[] = [];
         for (const profile of this.profiles) {
-            readTrace(profile, results, patterns);
+            readTrace(profile, results, profile.traces);
         }
 
         return results;
@@ -94,37 +121,53 @@ export class AnyDesk {
      * @returns Array of `Config`
      */
     public configs(): Config[] {
-        const patterns: string[] = [];
-        if (this.platform === PlatformType.Windows) {
-            patterns.push("Users\\*\\AppData\\Roaming\\AnyDesk\\*.conf");
-            patterns.push("ProgramData\\AnyDesk\\*.conf");
-        } else if (this.platform === PlatformType.Darwin) {
-            patterns.push("Users/*/.anydesk/*.conf");
-            patterns.push("etc/anydesk/*.conf");
-        } else {
-            patterns.push("home/*/.anydesk/*.conf");
-            patterns.push("etc/anydesk/*.conf");
-        }
-
         const results: Config[] = [];
         for (const profile of this.profiles) {
-            readConfig(profile, results, patterns);
+            readConfig(profile, results, profile.configs);
         }
 
         return results;
     }
 
-    private profilePath(): string {
-        this.platform = detectPlatform();
-        switch (this.platform) {
-            case PlatformType.Linux: return "/home/*/.anydesk";
-            case PlatformType.Windows: return `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\AnyDesk`;
-            case PlatformType.Darwin: return "/Users/*/.anydesk";
-            default: {
-                console.warn(`Unsupported platform. Defaulting to '/home/*/.anydesk'`);
-                return "/home/*/.anydesk";
+    /**
+     * Return location for AnyDesk artifacts
+     * @returns Array of `AnyDeskLocation`
+     */
+    private profilePath(): AnyDeskLocation[] {
+        if (this.protocol === AccessorProtocol.Host && this.platform === PlatformType.Unknown) {
+            console.warn(`Unsupported platform for AnyDesk`);
+            return [];
+        }
+
+        const groups = this.protocol === AccessorProtocol.Host && this.platform !== PlatformType.Unknown
+            ? [ ANYDESK_PATHS[ this.platform ] ]
+            : [ ANYDESK_PATHS[ 0 ], ANYDESK_PATHS[ 1 ], ANYDESK_PATHS[ 2 ] ];
+
+        const roots: AnyDeskLocation[] = [];
+        for (const group of groups) {
+            for (const location of [ ...group.user, ...group.system ]) {
+                roots.push({ ...location, path: this.prefix(location.path) });
             }
         }
+
+        return roots;
+    }
+
+    /**
+     * Validate the path separators if running on live system
+     * @param path Path associated with AnyDesk file
+     * @returns Correct path with separator
+     */
+    private prefix(path: string): string {
+        if (this.protocol !== AccessorProtocol.Host) {
+            return path;
+        }
+
+        if (this.platform === PlatformType.Windows) {
+            return `${getSystemDrive()}\\${path.replaceAll("/", "\\")}`;
+        }
+
+        return `/${path}`;
     }
 
     /**
@@ -213,4 +256,38 @@ export class AnyDesk {
 
         return id_string;
     }
+}
+
+/**
+ * Function to test the AnyDesk parsing  
+ * This function should not be called unless you are developing the artemis-api  
+ * Or want to validate the AnyDesk parsing
+ */
+export function testAnyDesk(): void {
+    const test = "../../test_data/anydesk";
+    const client = new AnyDesk(AccessorProtocol.Host, "host:", test);
+
+    const configs = client.configs();
+    const user = configs.find((row) => row.evidence.endsWith("user.conf"));
+    const system = configs.find((row) => row.evidence.endsWith("system.conf"));
+
+    testExpectEq(configs.length, 2, "config count");
+    testExpectEq(user?.[ "ad.roster.discovered.view_type" ], "2", "config view type");
+    testExpectEq(user?.[ "ad.ui.install.new_update" ], "7.1.0", "config version key");
+    testExpectEq(user?.account, "cipice2205@dotxan.com", "config account");
+    testExpectEq(user?.version, "7.1.0", "config version");
+    testExpectEq(system?.[ "ad.inst.id" ], "34b44fe840517fc112b20e806a28ec18", "config install id");
+    testExpectEq(system?.[ "ad.anynet.id" ], "633952986", "config anynet id");
+    testExpectEq(system?.id, "633952986", "config id");
+
+    const traces = client.traceFiles();
+    const trace = traces.find((row) => row.message.startsWith("user_data_dir = /home/ubu/.anydesk"));
+    testExpectEq(trace?.level, "info", "trace level");
+    testExpectEq(trace?.code_function, "main", "trace function");
+    testExpectEq(trace?.subfunction, "app.common_path", "trace subfunction");
+    testExpectEq(trace?.account, "cipice2205@dotxan.com", "trace account");
+    testExpectEq(trace?.version, "7.1.0", "trace version");
+    testExpectEq(trace?.id, "633952986", "trace id");
+    console.info(`  Function AnyDesk ✅`);
+
 }
