@@ -16,7 +16,6 @@ interface AnyDeskLocation {
 }
 
 const SERVICE_FILES = { configs: [ "*.conf" ], traces: [ "*.trace" ] };
-//const SERVICE_FILES = { configs: [ "*.conf" ], traces: [ "*.trace" ] };
 const LOG_FILES = { configs: [], traces: [ "anydesk*.trace" ] };
 
 const ANYDESK_PATHS: Record<PlatformType.Darwin | PlatformType.Windows | PlatformType.Linux, { user: AnyDeskLocation[], system: AnyDeskLocation[]; }> = {
@@ -69,11 +68,14 @@ export class AnyDesk {
             return;
         }
 
-        const locations: AnyDeskLocation[] = alt_path !== undefined ? [ { path: alt_path, configs: [ "*.conf" ], traces: [ "*.trace" ] } ] : this.profilePath();
+        const locations: AnyDeskLocation[] = alt_path !== undefined
+            ? [ { path: alt_path, configs: [ "*.conf" ], traces: [ "*.trace" ] } ]
+            : this.profilePath();
+
         for (const location of locations) {
             const matches = this.accessor.sourceGlobfs(this.source, location.path);
             if (matches instanceof FileError) {
-                return;
+                continue;
             }
 
             for (const entry of matches) {

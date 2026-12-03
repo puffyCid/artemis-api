@@ -133,7 +133,7 @@ export function readTrace(profile: AnyDeskProfile, results: TraceEntry[], patter
                 }
 
                 // We have reached the end
-                if (results.length < limit) {
+                if (lines.length < limit) {
                     break;
                 }
             }

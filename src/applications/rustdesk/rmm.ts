@@ -1,11 +1,24 @@
 import { Accessor, PlatformType, readTextFile } from "../../../mod";
 import { RustDeskLogs, RustDeskProfiles } from "../../../types/applications/rustdesk";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
-import { getSystemDrive } from "../../environment/env";
 import { FileError } from "../../filesystem/errors";
 import { DirectoryTree } from "../../filesystem/tree";
 import { detectPlatform } from "../../system/systeminfo";
 import { readLogs } from "./logs";
+
+
+//const LOG_FILES = "log/*.log";
+const RUSTDESK_PATHS: Record<PlatformType.Darwin | PlatformType.Windows | PlatformType.Linux, { path: string; }> = {
+    [ PlatformType.Darwin ]: {
+        path: "Users/*/Library/Preferences/RustDesk"
+    },
+    [ PlatformType.Windows ]: {
+        path: "Users/*/AppData/Roaming/RustDesk"
+    },
+    [ PlatformType.Linux ]: {
+        path: "home/*/.config/rustdesk"
+    }
+};
 
 /**
  * Class to extract artifacts from RustDesk application
@@ -15,6 +28,8 @@ export class RustDesk {
     private protocol: AccessorProtocol = AccessorProtocol.Host;
     private accessor = new Accessor();
     private source: SourceHandle | FileError;
+    private platform: PlatformType = PlatformType.Windows;
+
 
     /**
      * Construct a `RustDesk` object that can be used to parse RustDesk data
@@ -26,36 +41,44 @@ export class RustDesk {
      */
     constructor (protocol = AccessorProtocol.Host, source_path = "host:", alt_path?: string) {
         this.protocol = protocol;
-        const pattern = alt_path ?? this.profilePath();
+        this.platform = detectPlatform();
 
         this.source = this.accessor.openSource(source_path, this.protocol);
         if (this.source instanceof FileError) {
             return;
         }
 
-        const matches = this.accessor.sourceGlobfs(this.source, pattern);
-        if (matches instanceof FileError) {
-            return;
-        }
+        const locations = alt_path !== undefined
+            ? [ alt_path ]
+            : this.profilePath();
 
-        for (const entry of matches) {
-            // We want the base directory for RustDesk artifacts
-            if (entry.meta.kind !== EntryKind.Directory) {
+        for (const location of locations) {
+            const matches = this.accessor.sourceGlobfs(this.source, location);
+            if (matches instanceof FileError) {
                 continue;
             }
 
-            const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
-            if (tree instanceof FileError) {
-                continue;
+            for (const entry of matches) {
+                // We want the base directory for RustDesk artifacts
+                if (entry.meta.kind !== EntryKind.Directory) {
+                    continue;
+                }
+
+                const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
+                if (tree instanceof FileError) {
+                    continue;
+                }
+
+                const profile: RustDeskProfiles = {
+                    tree,
+                    remote_id: this.id(tree)
+                };
+
+                this.profiles.push(profile);
             }
-
-            const profile: RustDeskProfiles = {
-                tree,
-                remote_id: this.id(tree)
-            };
-
-            this.profiles.push(profile);
         }
+
+
     }
 
     /**
@@ -77,16 +100,16 @@ export class RustDesk {
      * Grab basic profile information for installed RustDesk application
      * @returns Base path to RustDesk application
      */
-    private profilePath(): string {
-        switch (detectPlatform()) {
-            case PlatformType.Linux: return "/home/*/.config/rustdesk";
-            case PlatformType.Darwin: return "/Users/*/Library/Preferences/RustDesk";
-            case PlatformType.Windows: return `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\RustDesk`;
-            default: {
-                console.warn(`Unsupported platform. Defaulting to '/home/*/.config/rustdesk'`);
-                return "/home/*/.config/rustdesk";
-            }
+    private profilePath(): string[] {
+        if (this.protocol !== AccessorProtocol.Host) {
+            return [ RUSTDESK_PATHS[ 0 ].path, RUSTDESK_PATHS[ 1 ].path, RUSTDESK_PATHS[ 2 ].path ];
         }
+
+        const roots = this.protocol === AccessorProtocol.Host && this.platform !== PlatformType.Unknown
+            ? [ RUSTDESK_PATHS[ this.platform ].path ]
+            : [ RUSTDESK_PATHS[ 0 ].path, RUSTDESK_PATHS[ 1 ].path, RUSTDESK_PATHS[ 2 ].path ];
+
+        return roots;
     }
 
     /**
