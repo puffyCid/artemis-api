@@ -1,5 +1,5 @@
 import { AnyDesk } from "../../../mod";
-import { testAnyDesk } from "../../../src/applications/anydesk/rmm";
+import { testAnyDesk } from "../../test";
 
 function main() {
     console.log('Running AnyDesk tests....');

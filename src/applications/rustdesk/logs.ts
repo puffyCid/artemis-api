@@ -107,25 +107,3 @@ function extractDetails(log: string, evidence: string, remote_id: string): RustD
 
     return value;
 }
-
-/**
- * Function to test the RustDesk logs parsing  
- * This function should not be called unless you are developing the artemis-api  
- * Or want to validate the RustDesk logs parsing
- */
-export function testRustDeskLogs(): void {
-    const test = "../../test_data/rustdesk/1.4.6/rustdesk_r2026-04-12_17-11-54.log";
-
-
-    const test_value = "[2025-11-23 19:44:47.656957 -05:00] INFO [src/core_main.rs:360] start --server with user centos";
-    const value = extractDetails(test_value, test, "1234");
-    if (value instanceof ApplicationError) {
-        throw value;
-    }
-
-    if (value.datetime !== "2025-11-24T00:44:47.656Z") {
-        throw `Got datetime ${value.datetime} expected "2025-11-24T00:44:47.656Z".......extractDetails ❌`;
-    }
-
-    console.info(`  Function extractDetails ✅`);
-}

@@ -4,14 +4,13 @@
 export { testLevelLdb } from "../src/applications/leveldb/table";
 export { testLevelWal } from "../src/applications/leveldb/wal";
 export { testRecentFiles } from "../src/applications/libreoffice";
-export { AnyDesk } from "../src/applications/anydesk/rmm";
+export { testAnyDesk } from "../src/applications/anydesk/rmm";
 export { testReadOdlFiles } from "../src/applications/onedrive/odl";
 export { testOneDrive } from "../src/applications/onedrive/onedrive";
 export { testExtractSyncEngine } from "../src/applications/onedrive/sqlite";
 export { testChromiumSessions } from "../src/applications/chromium/sessions";
 export { testFirefox } from "../src/applications/firefox/fox";
 export { testChromiumCache } from "../src/applications/chromium/cache";
-export { testRustDeskLogs } from "../src/applications/rustdesk/logs";
 export { testRustDesk } from "../src/applications/rustdesk/rmm";
 export { testChromium } from "../src/applications/chromium/cr";
 

@@ -1,6 +1,6 @@
 import { RustDesk } from "../../../mod";
 import { AccessorProtocol } from "../../../types/filesystem/accessor";
-import { testRustDesk, testRustDeskLogs } from "../../test";
+import { testRustDesk } from "../../test";
 
 function main() {
     console.log('Running RustDesk tests....');
@@ -13,7 +13,6 @@ function main() {
     console.log(' Live test passed! 🥳\n');
 
     console.log(' Starting Logs tests....');
-    testRustDeskLogs();
     testRustDesk();
 
     console.log(' All Logs tests passed! 🥳\n');

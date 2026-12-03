@@ -1,4 +1,5 @@
 import { Accessor, PlatformType, readTextFile } from "../../../mod";
+import { testExpectEq } from "../../../tests/error";
 import { RustDeskLogs, RustDeskProfiles } from "../../../types/applications/rustdesk";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
@@ -181,13 +182,8 @@ export function testRustDesk(): void {
 
     const results = client.logs();
 
-    if (results.length !== 148) {
-        throw `Got length ${results.length} expected 51.......readLogs ❌`;
-    }
+    testExpectEq(results.length, 148, "log lines");
+    testExpectEq(results[ 23 ]?.message, "Latency of rs-ny.rustdesk.com:21116: 115.89ms", "log message");
 
-    if (results[ 23 ]?.message !== "Latency of rs-ny.rustdesk.com:21116: 115.89ms") {
-        throw `Got message '${results[ 23 ]?.message}' expected "Latency of rs-ny.rustdesk.com:21116: 115.89ms".......readLogs ❌`;
-    }
-
-    console.info(`  Function readLogs ✅`);
+    console.info(`  Function RustDesk ✅`);
 }
