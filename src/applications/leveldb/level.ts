@@ -5,7 +5,7 @@ import { FileError } from "../../filesystem/errors";
 import { readTextFile } from "../../filesystem/files";
 import { DirectoryTree, isFileEntry } from "../../filesystem/tree";
 import { ApplicationError } from "../errors";
-import { parseLdb } from "./table";
+import { readLdb } from "./table";
 import { parseWal, parseWalManifest } from "./wal";
 
 /**
@@ -116,7 +116,7 @@ export class LevelDb {
                 continue;
             }
 
-            const data = parseLdb(entry, this.accessor, this.source);
+            const data = readLdb(entry, this.accessor, this.source);
             if (data instanceof ApplicationError) {
                 console.warn(`Failed to parse '${entry.meta.display_path}': ${data}`);
                 continue;
