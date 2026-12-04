@@ -19,7 +19,6 @@ export function accountWindows(entry: FileEntry): OneDriveAccount[] | Applicatio
         return new ApplicationError(`ONEDRIVE`, `Failed to parse '${entry.meta.display_path}': ${values.message}`);
     }
 
-
     for (const reg of values) {
         if (reg.values.length === 0) {
             continue;

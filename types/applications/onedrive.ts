@@ -85,5 +85,8 @@ export interface KeyInfo {
 
 export interface OnedriveProfile {
   tree: DirectoryTree;
-
+  logs: string[];
+  keys: string[];
+  sync: string[];
+  accounts: string[];
 }

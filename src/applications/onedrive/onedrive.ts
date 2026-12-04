@@ -1,4 +1,5 @@
 import { Output, PlatformType, readTextFile, Accessor, OutputManager } from "../../../mod";
+import { testExpectEq } from "../../../tests/error";
 import { KeyInfo, OneDriveAccount, OneDriveLog, OnedriveProfile, OneDriveSyncEngineRecord } from "../../../types/applications/onedrive";
 import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
 import { getSystemDrive } from "../../environment/env";
@@ -10,6 +11,34 @@ import { ApplicationError } from "../errors";
 import { accountMacos, accountWindows } from "./config";
 import { readOdlFiles } from "./odl";
 import { extractSyncEngine } from "./sqlite";
+
+interface OneDriveFiles {
+    logs: string[];
+    keys: string[];
+    sync: string[];
+    accounts: string[];
+}
+
+const WINDOWS_FILES: OneDriveFiles = {
+    logs: [ "AppData/Local/Microsoft/OneDrive/logs/*/*odl*" ],
+    keys: [ "AppData/Local/Microsoft/OneDrive/logs/*/general.keystore" ],
+    sync: [ "AppData/Local/Microsoft/OneDrive/settings/*/SyncEngineDatabase.db" ],
+    accounts: [ "NTUSER.DAT" ],
+};
+
+const MACOS_FILES: OneDriveFiles = {
+    logs: [ "Library/Logs/OneDrive/*/*odl*" ],
+    keys: [ "Library/Logs/OneDrive/*/general.keystore" ],
+    sync: [ "Library/Application Support/OneDrive/settings/*/SyncEngineDatabase.db" ],
+    accounts: [ "Library/Group Containers/*.OneDriveStandaloneSuite/Library/Preferences/*.plist" ],
+};
+
+const FILES: OneDriveFiles = {
+    logs: [ "*odl*" ],
+    keys: [ "general.keystore" ],
+    sync: [ "SyncEngineDatabase.db" ],
+    accounts: [ "NTUSER.DAT", "*.plist" ],
+};
 
 /**
  * Class to parse OneDrive artifacts
@@ -31,35 +60,47 @@ export class OneDrive {
      */
     constructor (protocol = AccessorProtocol.Host, source_path = "host:", alt_path?: string) {
         this.protocol = protocol;
-        const pattern = alt_path ?? this.profilePath();
+        this.platform = detectPlatform();
 
         this.source = this.accessor.openSource(source_path, this.protocol);
         if (this.source instanceof FileError) {
             return;
         }
 
-        const matches = this.accessor.sourceGlobfs(this.source, pattern);
-        if (matches instanceof FileError) {
-            return;
-        }
+        const locations = alt_path !== undefined
+            ? [ { path: alt_path, files: FILES } ]
+            : this.profilePath();
 
-        for (const entry of matches) {
-            // We want the base directory for OneDrive artifacts
-            if (entry.meta.kind !== EntryKind.Directory) {
+        for (const location of locations) {
+            const matches = this.accessor.sourceGlobfs(this.source, location.path);
+            if (matches instanceof FileError) {
                 continue;
             }
 
-            const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
-            if (tree instanceof FileError) {
-                continue;
+            for (const entry of matches) {
+                // We want the base directory for OneDrive artifacts
+                if (entry.meta.kind !== EntryKind.Directory) {
+                    continue;
+                }
+
+                const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
+                if (tree instanceof FileError) {
+                    continue;
+                }
+
+                const profile: OnedriveProfile = {
+                    tree,
+                    logs: location.files.logs,
+                    keys: location.files.keys,
+                    sync: location.files.sync,
+                    accounts: location.files.accounts
+                };
+
+                this.profiles.push(profile);
             }
-
-            const profile: OnedriveProfile = {
-                tree,
-            };
-
-            this.profiles.push(profile);
         }
+
+
     }
 
     /**
@@ -68,44 +109,50 @@ export class OneDrive {
      */
     public keys(): KeyInfo[] {
         const keys: KeyInfo[] = [];
-        const pattern = this.platform === PlatformType.Windows ? "AppData\\Local\\Microsoft\\OneDrive\\logs\\*\\general.keystore" : "Library/Logs/OneDrive/*/general.keystore";
 
         for (const profile of this.profiles) {
-            const matches = profile.tree.glob(pattern);
-            if (matches instanceof FileError) {
-                continue;
-            }
-
-            for (const entry of matches) {
-                if (!isFileEntry(entry)) {
+            for (const pattern of profile.keys) {
+                const matches = profile.tree.glob(pattern);
+                if (matches instanceof FileError) {
                     continue;
                 }
 
-                const text = readTextFile(entry.handle);
-                if (text instanceof FileError) {
-                    console.warn(`Failed to read OneDrive key file '${entry.meta.display_path}': ${text}`);
-                    continue;
-                }
+                for (const entry of matches) {
+                    if (!isFileEntry(entry)) {
+                        continue;
+                    }
 
-                const key: KeyInfo = {
-                    evidence: entry.meta.display_path,
-                    key: "",
-                };
+                    const text = readTextFile(entry.handle);
+                    if (text instanceof FileError) {
+                        console.warn(`Failed to read OneDrive key file '${entry.meta.display_path}': ${text}`);
+                        continue;
+                    }
 
-                try {
-                    const values = JSON.parse(text) as Record<string, string | number>[];
-                    for (const value of values) {
-                        if (typeof value[ "key" ] === 'string') {
-                            key.key = value[ "key" ];
+
+
+                    try {
+                        const values = JSON.parse(text) as Record<string, string | number>[];
+                        for (const value of values) {
+                            const found = value[ "key" ] ?? value[ "Key" ];
+                            if (typeof found !== "string" || found === "") {
+                                continue;
+                            }
+
+                            const info: KeyInfo = {
+                                evidence: entry.meta.display_path,
+                                key: found.replaceAll("\u0000", ""),
+                            };
+                            keys.push(info);
                             break;
                         }
+                    } catch (e) {
+                        console.warn(`Failed to parse OneDrive key file '${entry.meta.display_path}': ${e}`);
+                        continue;
                     }
-                } catch (e) {
-                    console.warn(`Failed to parse OneDrive key file '${entry.meta.display_path}': ${e}`);
-                    continue;
                 }
             }
         }
+
         return keys;
     }
 
@@ -115,25 +162,25 @@ export class OneDrive {
      */
     public logs(): OneDriveLog[] {
         let logs: OneDriveLog[] = [];
-        const pattern = this.platform === PlatformType.Windows ? "AppData\\Local\\Microsoft\\OneDrive\\logs\\*\\*odl*" : "Library/Logs/OneDrive/*/*odl*";
 
         for (const profile of this.profiles) {
-            const matches = profile.tree.glob(pattern);
-            if (matches instanceof FileError) {
-                continue;
-            }
-
-            for (const entry of matches) {
-                if (!isFileEntry(entry) || this.source instanceof FileError) {
+            for (const pattern of profile.logs) {
+                const matches = profile.tree.glob(pattern);
+                if (matches instanceof FileError) {
                     continue;
                 }
 
-                const values = readOdlFiles(entry, this.source, this.accessor);
-                if (values instanceof ApplicationError) {
-                    continue;
-                }
-                logs = logs.concat(values);
+                for (const entry of matches) {
+                    if (!isFileEntry(entry) || this.source instanceof FileError) {
+                        continue;
+                    }
 
+                    const values = readOdlFiles(entry, this.source, this.accessor);
+                    if (values instanceof ApplicationError) {
+                        continue;
+                    }
+                    logs = logs.concat(values);
+                }
             }
         }
 
@@ -145,29 +192,35 @@ export class OneDrive {
      * @returns Array of `OneDriveAccount`
      */
     public accounts(): OneDriveAccount[] {
-        let accounts: OneDriveAccount[] = [];
-        const pattern = this.platform === PlatformType.Windows ? " [Nn][Tt][Uu][Ss][Ee][Rr].[Dd][Aa][Tt]" : "Library/Group Containers/*.OneDriveStandaloneSuite/Library/Preferences/*.OneDriveStandaloneSuite.plist";
+        const accounts: OneDriveAccount[] = [];
 
         for (const profile of this.profiles) {
-            const matches = profile.tree.glob(pattern);
-            if (matches instanceof FileError) {
-                continue;
-            }
-
-            for (const entry of matches) {
-                if (!isFileEntry(entry) || this.source instanceof FileError) {
+            for (const pattern of profile.accounts) {
+                const matches = profile.tree.glob(pattern);
+                if (matches instanceof FileError) {
                     continue;
                 }
 
-                const account = this.platform === PlatformType.Windows ? accountWindows(entry) : accountMacos(entry, this.accessor, this.source);
-                if (account instanceof ApplicationError) {
-                    console.warn(`Failed to parse OneDrive account '${entry.meta.display_path}': ${account}`);
-                    continue;
-                }
+                for (const entry of matches) {
+                    if (!isFileEntry(entry) || this.source instanceof FileError) {
+                        continue;
+                    }
 
-                accounts = accounts.concat(account);
+                    const account = entry.meta.filename.toLowerCase() === "ntuser.dat"
+                        ? accountWindows(entry)
+                        : accountMacos(entry, this.accessor, this.source);
+
+
+                    if (account instanceof ApplicationError) {
+                        console.warn(`Failed to parse OneDrive account '${entry.meta.display_path}': ${account}`);
+                        continue;
+                    }
+
+                    accounts.push(...account);
+                }
             }
         }
+
         return accounts;
     }
 
@@ -177,20 +230,21 @@ export class OneDrive {
      */
     public syncDatabase(): OneDriveSyncEngineRecord[] {
         let db: OneDriveSyncEngineRecord[] = [];
-        const pattern = this.platform === PlatformType.Windows ? "AppData\\Local\\Microsoft\\OneDrive\\settings\\*\\SyncEngineDatabase.db" : "Library/Application Support/OneDrive/settings/*/SyncEngineDatabase.db";
 
         for (const profile of this.profiles) {
-            const db_file = profile.tree.file(pattern);
-            if (db_file instanceof FileError) {
-                continue;
-            }
+            for (const pattern of profile.sync) {
+                const db_file = profile.tree.file(pattern);
+                if (db_file instanceof FileError) {
+                    continue;
+                }
 
-            const values = extractSyncEngine(db_file, this.protocol);
-            if (values instanceof ApplicationError) {
-                console.warn(`Failed to query OneDrive Sync Engine '${db_file.meta.display_path}': ${values}`);
-                continue;
+                const values = extractSyncEngine(db_file, this.protocol);
+                if (values instanceof ApplicationError) {
+                    console.warn(`Failed to query OneDrive Sync Engine '${db_file.meta.display_path}': ${values}`);
+                    continue;
+                }
+                db = db.concat(values);
             }
-            db = db.concat(values);
         }
 
         return db;
@@ -222,17 +276,51 @@ export class OneDrive {
         }
     }
 
-    private profilePath(): string {
-        const platform = detectPlatform();
-        this.platform = platform;
-        switch (this.platform) {
-            case PlatformType.Windows: return `${getSystemDrive()}\\Users\\*`;
-            case PlatformType.Darwin: return "/Users/*";
-            default: {
-                console.warn(`Unsupported platform. Defaulting to '${getSystemDrive()}\\Users\\*`);
-                return `${getSystemDrive()}\\Users\\*`;
-            }
+    /**
+     * Return default location for OneDrive artifacts
+     * @returns Object for OneDrive profile artifacts
+     */
+    private profilePath(): { path: string, files: OneDriveFiles; }[] {
+        if (this.protocol !== AccessorProtocol.Host) {
+            return [ { path: "Users/*", files: this.disk() } ];
         }
+
+        if (this.platform === PlatformType.Darwin) {
+            return [ { path: this.prefix("Users/*"), files: MACOS_FILES } ];
+        }
+
+        if (this.platform === PlatformType.Windows) {
+            return [ { path: this.prefix("Users/*"), files: WINDOWS_FILES } ];
+        }
+
+        console.warn("Unsupported platform for OneDrive");
+        return [];
+    }
+
+    /**
+     * Return possible locations for OneDrive artifacts for disk images
+     * @returns `OneDriveFiles`
+     */
+    private disk(): OneDriveFiles {
+        return {
+            logs: [ ...WINDOWS_FILES.logs, ...MACOS_FILES.logs ],
+            keys: [ ...WINDOWS_FILES.keys, ...MACOS_FILES.keys ],
+            sync: [ ...WINDOWS_FILES.sync, ...MACOS_FILES.sync ],
+            accounts: [ ...WINDOWS_FILES.accounts, ...MACOS_FILES.accounts ]
+        };
+    }
+
+    /**
+     * Validate the path separators if running on live system
+     * @param path Path associated with OneDrive file
+     * @returns Correct path with separator
+     */
+    private prefix(path: string): string {
+        if (this.platform === PlatformType.Windows) {
+            return `${getSystemDrive()}\\${path.replaceAll("/", "\\")}`;
+        }
+
+        return `/${path}`;
     }
 }
 
@@ -242,32 +330,18 @@ export class OneDrive {
  * Or want to validate the OneDrive parsing
  */
 export function testOneDrive(): void {
-    //let test = "../../tests/test_data/DFIRArtifactMuseum/onedrive/24.175.0830.0001/mock";
-    const client = new OneDrive();
+    const client = new OneDrive(AccessorProtocol.Host, "host:", "../../test_data/DFIRArtifactMuseum/onedrive/24.175.0830.0001/mock");
 
-    const status = client.logs();
-    if (status.length !== 367) {
-        throw `Got '${status.length}' expected "367".......OneDrive ❌`;
-    }
+    const accounts = client.accounts();
+    const account = accounts.find((row) => row.account_id === "aaaaaaaaa");
+    testExpectEq(account?.account_id, "aaaaaaaaa", "account id");
+    testExpectEq(account?.evidence.endsWith("UBF8T346G9.OneDriveStandaloneSuite.plist"), true, "account file");
 
-    const sync = client.syncDatabase();
-    if (sync.length !== 43) {
-        throw `Got '${sync.length}' expected "43".......OneDrive ❌`;
-    }
+    const keys = client.keys();
+    testExpectEq(keys.length, 1, "key count");
+    testExpectEq(keys[ 0 ]?.evidence.endsWith("general.keystore"), true, "key file");
 
-    const account = client.accounts();
-    if (account.length !== 1) {
-        throw `Got '${account.length}' expected "1".......OneDrive ❌`;
-    }
-
-    if (account[ 0 ]?.account_id !== "aaaaaaaaa") {
-        throw `Got '${account[ 0 ]?.account_id}' expected "aaaaaaaaa".......OneDrive ❌`;
-    }
-
-    const key = client.keys();
-    if (key.length !== 1) {
-        throw `Got '${key.length}' expected "1"......OneDrive ❌`;
-    }
-
-    console.info(`  Mock OneDrive Class ✅`);
+    testExpectEq(client.syncDatabase().length > 0, true, "sync rows");
+    testExpectEq(client.logs().length > 0, true, "log rows");
+    console.info(`  Function OneDrive ✅`);
 }

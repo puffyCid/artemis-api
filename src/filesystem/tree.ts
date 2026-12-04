@@ -183,7 +183,7 @@ export class DirectoryTree {
      * Glob for entries from the relative base directory.  
      * This lets us glob from a base directory directory  
      * without have to constantly glob from the root of the file system
-     * @param pattern Glob patter to apply
+     * @param pattern Glob pattern to apply
      * @returns Array of `DirEntry`
      */
     public glob(pattern: string): DirEntry[] {
