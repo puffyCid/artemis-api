@@ -755,7 +755,7 @@ function query(profile: FirefoxProfiles, file: FileEntry, sql: string, protocol:
     if (db === undefined) {
         const opened = Sqlite.fromHandle(file.handle);
         if (opened instanceof ApplicationError) {
-            console.warn(`Could not open ${name} from ${evidence}: ${opened}`);
+            console.warn(`Could not open ${file.meta.filename} from ${evidence}: ${opened}`);
         }
 
         db = opened instanceof ApplicationError ? null : opened;
@@ -763,7 +763,7 @@ function query(profile: FirefoxProfiles, file: FileEntry, sql: string, protocol:
     }
 
     if (db === null) {
-        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${name}`);
+        return new ApplicationError(`SQLITE`, `could not open ${evidence}. Database is null for ${file.meta.filename}`);
     }
 
     const rows = db.query(sql);
