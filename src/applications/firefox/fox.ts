@@ -12,6 +12,21 @@ import { detectPlatform, PlatformType } from "../../system/systeminfo";
 import { firefoxAddons, firefoxBookmark, firefoxSessions } from "./json";
 import { firefoxCookies, firefoxDownloads, firefoxFavicons, firefoxFormhistory, firefoxHistory, firefoxPermissions, firefoxStorage } from "./sqlite";
 
+const FIREFOX_PATHS: Record<PlatformType.Darwin | PlatformType.Windows | PlatformType.Linux, { path: string[]; }> = {
+    [ PlatformType.Darwin ]: {
+        path: [ "Users/*/Library/Application Support/Firefox/Profiles/*" ],
+    },
+    [ PlatformType.Windows ]: {
+        path: [ "Users/*/AppData/Roaming/Mozilla/Firefox/Profiles/*" ]
+    },
+    [ PlatformType.Linux ]: {
+        path: [ "home/*/.mozilla/firefox/*/",
+            "home/*/.config/mozilla/firefox/*/",
+            "home/*/snap/firefox/common/.mozilla/firefox/*/",
+            "home/*/snap/firefox/common/.config/mozilla/firefox/*/"
+        ]
+    }
+};
 /**
  * Class to extract Firefox information
  */
@@ -75,19 +90,7 @@ export class FireFox {
      * @returns Array of `FirefoxHistory` 
      */
     public history(offset = 0, limit = 100): FirefoxHistory[] {
-        const sql = `SELECT 
-                        moz_places.id AS moz_places_id, url, title, 
-                        rev_host, visit_count, hidden, typed, 
-                        last_visit_date, guid, foreign_count, 
-                        url_hash, description, preview_image_url, 
-                        origin_id, prefix, host, 
-                        moz_origins.frecency AS frequency 
-                    FROM 
-                        moz_places 
-                    JOIN moz_origins ON moz_places.origin_id = moz_origins.id
-                    ORDER BY moz_places.id
-                    LIMIT ${limit} OFFSET ${offset}`;
-        return firefoxHistory(sql, this.unfold, this.protocol, this.profiles);
+        return firefoxHistory(this.unfold, this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -97,8 +100,7 @@ export class FireFox {
      * @returns Array of `FirefoxCookies` 
      */
     public cookies(offset = 0, limit = 100): FirefoxCookies[] {
-        const sql = `select * from moz_cookies ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
-        return firefoxCookies(sql, this.protocol, this.profiles);
+        return firefoxCookies(this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -108,24 +110,7 @@ export class FireFox {
      * @returns Array of `FirefoxDownloads` 
      */
     public downloads(offset = 0, limit = 100): FirefoxDownloads[] {
-
-        const sql = `SELECT moz_places.id AS moz_places_id, url, title, rev_host, visit_count, hidden, typed,
-                        last_visit_date, guid, foreign_count, url_hash, description, preview_image_url,
-                        moz_places.frecency AS frequency,
-                        MAX(CASE WHEN moz_anno_attributes.name = 'downloads/destinationFileURI' THEN moz_annos.content END) AS destination,
-                        MAX(CASE WHEN moz_anno_attributes.name = 'downloads/metaData' THEN moz_annos.content END) AS metadata,
-                        MIN(moz_annos.dateAdded) AS dateAdded,
-                        MAX(moz_annos.lastModified) AS lastModified,
-                        MIN(moz_annos.id) AS downloads_id
-                    FROM moz_annos
-                    JOIN moz_places ON moz_annos.place_id = moz_places.id
-                    JOIN moz_anno_attributes ON moz_annos.anno_attribute_id = moz_anno_attributes.id
-                    WHERE moz_anno_attributes.name IN ('downloads/destinationFileURI', 'downloads/metaData')
-                    GROUP BY moz_annos.place_id
-                    ORDER BY MIN(moz_annos.id)
-                    LIMIT ${limit} OFFSET ${offset}`;
-
-        return firefoxDownloads(sql, this.protocol, this.profiles);
+        return firefoxDownloads(this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -143,15 +128,7 @@ export class FireFox {
      * @returns Array of `FirefoxStorage` 
      */
     public storage(offset = 0, limit = 100): FirefoxStorage[] {
-        // Starting in at least version '154.0.1' last_maintenance_date was added
-        // Ex: last_maintenance_date: 20539
-        // 'accessed' column was removed
-
-        // Starting in at lease version 160 `persisted` may have been removed?
-        const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time FROM origin LIMIT ${limit} OFFSET ${offset}`;
-
-        // const sql = `SELECT repository_id, suffix, group_, origin, client_usages, usage, last_access_time, persisted FROM origin ORDER BY repository_id, origin LIMIT ${limit} OFFSET ${offset}`;
-        return firefoxStorage(sql, this.protocol, this.profiles);
+        return firefoxStorage(this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -185,8 +162,7 @@ export class FireFox {
      * @returns Array of `FirefoxFavicons`
      */
     public favicons(offset = 0, limit = 100): FirefoxFavicons[] {
-        const sql = `SELECT icon_url, expire_ms FROM moz_icons ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
-        return firefoxFavicons(sql, this.protocol, this.profiles);
+        return firefoxFavicons(this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -196,21 +172,7 @@ export class FireFox {
      * @returns Array of `FirefoxFormHistory`
      */
     public formHistory(offset = 0, limit = 100): FirefoxFormHistory[] {
-        const sql = `SELECT 
-                        fieldname, 
-                        value, 
-                        timesUsed, 
-                        firstUsed, 
-                        lastUsed, 
-                        guid, 
-                        source 
-                    FROM 
-                        moz_formhistory 
-                    LEFT JOIN moz_history_to_sources ON moz_history_to_sources.history_id = moz_formhistory.id 
-                    LEFT JOIN moz_sources ON moz_history_to_sources.source_id = moz_sources.id
-                    ORDER BY moz_formhistory.id
-                    LIMIT ${limit} OFFSET ${offset}`;
-        return firefoxFormhistory(sql, this.protocol, this.profiles);
+        return firefoxFormhistory(this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -220,8 +182,7 @@ export class FireFox {
      * @returns Array of `FirefoxPermissions`
      */
     public permissions(offset = 0, limit = 100): FirefoxPermissions[] {
-        const sql = `SELECT id, origin, type, permission, expireType, expireTime, modificationTime FROM moz_perms ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
-        return firefoxPermissions(sql, this.protocol, this.profiles);
+        return firefoxPermissions(this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -346,25 +307,24 @@ export class FireFox {
     private profilePath(): string[] {
         // Try all known default Firefox paths if we are not running on a live system
         if (this.protocol !== AccessorProtocol.Host) {
-            return [
-                "Users/*/AppData/Roaming/Mozilla/Firefox/Profiles/*/",
-                "Users/*/Library/Application Support/Firefox/Profiles/*/",
-                "home/*/.mozilla/firefox/*/",
-                "home/*/.config/mozilla/firefox/*/",
-                "home/*/snap/firefox/common/.mozilla/firefox/*/",
-                "home/*/snap/firefox/common/.config/mozilla/firefox/*/",
-            ];
+            return [ ...FIREFOX_PATHS[ 0 ].path, ...FIREFOX_PATHS[ 1 ].path, ...FIREFOX_PATHS[ 2 ].path ];
         }
 
-        switch (detectPlatform()) {
-            case PlatformType.Windows: return [ `${getSystemDrive()}\\Users\\*\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\*\\` ];
-            case PlatformType.Darwin: return [ `/Users/*/Library/Application Support/Firefox/Profiles/*/` ];
-            case PlatformType.Linux: return [ `/home/*/.mozilla/firefox/*/`, `/home/*/.config/mozilla/firefox/*/`, `/home/*/snap/firefox/common/.mozilla/firefox/*/`, `/home/*/snap/firefox/common/.config/mozilla/firefox/*/` ];
-            default: {
-                console.warn(`Unsupported platform. Defaulting to '/home/*/.config/mozilla/firefox/*/'`);
-                return [ "/home/*/.config/mozilla/firefox/*/" ];
-            }
+        const platform = detectPlatform();
+        if (platform === PlatformType.Windows) {
+            const drive = getSystemDrive();
+            return FIREFOX_PATHS[ 1 ].path.map((path) => `${drive}\\${path.replaceAll("/", "\\")}`);
         }
+        if (platform === PlatformType.Darwin) {
+            return FIREFOX_PATHS[ 0 ].path.map((path) => `/${path}`);
+        }
+
+        if (platform === PlatformType.Linux) {
+            return FIREFOX_PATHS[ 2 ].path.map((path) => `/${path}`);
+        }
+
+        console.warn(`Unsupported FireFox platform`);
+        return [];
     }
 
     /**

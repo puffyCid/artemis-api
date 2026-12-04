@@ -1,11 +1,118 @@
 import { FirefoxCookies, FirefoxDownloads, FirefoxFavicons, FirefoxFormHistory, FirefoxHistory, FirefoxPermissions, FirefoxProfiles, FirefoxStorage, PermissionExpire, PermissionType, Respository } from "../../../types/applications/firefox";
-import { AccessorProtocol } from "../../../types/filesystem/accessor";
+import { AccessorProtocol, FileEntry } from "../../../types/filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
 import { unixEpochToISO } from "../../time/conversion";
 import { Unfold } from "../../unfold/client";
 import { UnfoldError } from "../../unfold/error";
 import { ApplicationError } from "../errors";
 import { querySqlite, Sqlite } from "../sqlite";
+
+const TABLE_SCHEMA = new Map<string, Set<string>>();
+
+const HISTORY: [ string, "moz_places" | "moz_origins", string[] ][] = [
+    [ "moz_places_id", "moz_places", [ "id" ] ],
+    [ "url", "moz_places", [ "url" ] ],
+    [ "title", "moz_places", [ "title" ] ],
+    [ "rev_host", "moz_places", [ "rev_host" ] ],
+    [ "visit_count", "moz_places", [ "visit_count" ] ],
+    [ "hidden", "moz_places", [ "hidden" ] ],
+    [ "typed", "moz_places", [ "typed" ] ],
+    [ "last_visit_date", "moz_places", [ "last_visit_date" ] ],
+    [ "guid", "moz_places", [ "guid" ] ],
+    [ "foreign_count", "moz_places", [ "foreign_count" ] ],
+    [ "url_hash", "moz_places", [ "url_hash" ] ],
+    [ "description", "moz_places", [ "description" ] ],
+    [ "preview_image_url", "moz_places", [ "preview_image_url" ] ],
+    [ "frequency", "moz_places", [ "frecency" ] ],
+    [ "prefix", "moz_origins", [ "prefix" ] ],
+    [ "host", "moz_origins", [ "host" ] ],
+    [ "origin_frequency", "moz_origins", [ "frecency" ] ],
+];
+
+const REQUIRED_HISTORY = new Set([ "moz_places_id", "url" ]);
+
+const DOWNLOAD_PLACES: [ string, "moz_places", string[] ][] = [
+    [ "moz_places_id", "moz_places", [ "id" ] ],
+    [ "url", "moz_places", [ "url" ] ],
+    [ "title", "moz_places", [ "title" ] ],
+    [ "rev_host", "moz_places", [ "rev_host" ] ],
+    [ "visit_count", "moz_places", [ "visit_count" ] ],
+    [ "hidden", "moz_places", [ "hidden" ] ],
+    [ "typed", "moz_places", [ "typed" ] ],
+    [ "frequency", "moz_places", [ "frecency" ] ],
+    [ "last_visit_date", "moz_places", [ "last_visit_date" ] ],
+    [ "guid", "moz_places", [ "guid" ] ],
+    [ "foreign_count", "moz_places", [ "foreign_count" ] ],
+    [ "url_hash", "moz_places", [ "url_hash" ] ],
+    [ "description", "moz_places", [ "description" ] ],
+    [ "preview_image_url", "moz_places", [ "preview_image_url" ] ],
+];
+
+const REQUIRED_DOWNLOADS = new Set([ "moz_places_id", "url" ]);
+
+const COOKIES: [ string, "moz_cookies", string[] ][] = [
+    [ "id", "moz_cookies", [ "id" ] ],
+    [ "originAttributes", "moz_cookies", [ "originAttributes" ] ],
+    [ "inBrowserElement", "moz_cookies", [ "inBrowserElement" ] ],
+    [ "sameSite", "moz_cookies", [ "sameSite" ] ],
+    [ "schemeMap", "moz_cookies", [ "schemeMap" ] ],
+    [ "name", "moz_cookies", [ "name" ] ],
+    [ "value", "moz_cookies", [ "value" ] ],
+    [ "path", "moz_cookies", [ "path" ] ],
+    [ "expiry", "moz_cookies", [ "expiry" ] ],
+    [ "isSecure", "moz_cookies", [ "isSecure" ] ],
+    [ "isHttpOnly", "moz_cookies", [ "isHttpOnly" ] ],
+    [ "host", "moz_cookies", [ "host", "baseDomain" ] ],
+    [ "lastAccessed", "moz_cookies", [ "lastAccessed" ] ],
+    [ "creationTime", "moz_cookies", [ "creationTime" ] ],
+];
+
+const REQUIRED_COOKIES = new Set([ "id", "host", "name" ]);
+
+const FAVICONS: [ string, "moz_icons", string[] ][] = [
+    [ "icon_url", "moz_icons", [ "icon_url" ] ],
+    [ "expire_ms", "moz_icons", [ "expire_ms" ] ],
+];
+
+const REQUIRED_FAVICONS = new Set([ "icon_url" ]);
+
+const STORAGE: [ string, "origin", string[] ][] = [
+    [ "repository_id", "origin", [ "repository_id" ] ],
+    [ "suffix", "origin", [ "suffix" ] ],
+    [ "group_", "origin", [ "group_" ] ],
+    [ "origin", "origin", [ "origin" ] ],
+    [ "client_usages", "origin", [ "client_usages" ] ],
+    [ "usage", "origin", [ "usage" ] ],
+    [ "last_access_time", "origin", [ "last_access_time" ] ],
+    [ "accessed", "origin", [ "accessed" ] ],
+    [ "persisted", "origin", [ "persisted" ] ],
+];
+
+const REQUIRED_STORAGE = new Set<string>();
+
+const FORM_HISTORY: [ string, "moz_formhistory" | "moz_sources", string[] ][] = [
+    [ "fieldname", "moz_formhistory", [ "fieldname" ] ],
+    [ "value", "moz_formhistory", [ "value" ] ],
+    [ "timesUsed", "moz_formhistory", [ "timesUsed" ] ],
+    [ "firstUsed", "moz_formhistory", [ "firstUsed" ] ],
+    [ "lastUsed", "moz_formhistory", [ "lastUsed" ] ],
+    [ "guid", "moz_formhistory", [ "guid" ] ],
+    [ "source", "moz_sources", [ "source" ] ],
+];
+
+const REQUIRED_FORM_HISTORY = new Set([ "fieldname", "value" ]);
+
+const PERMISSIONS: [ string, "moz_perms", string[] ][] = [
+    [ "id", "moz_perms", [ "id" ] ],
+    [ "origin", "moz_perms", [ "origin", "host" ] ],
+    [ "type", "moz_perms", [ "type" ] ],
+    [ "permission", "moz_perms", [ "permission" ] ],
+    [ "expireType", "moz_perms", [ "expireType" ] ],
+    [ "expireTime", "moz_perms", [ "expireTime" ] ],
+    [ "modificationTime", "moz_perms", [ "modificationTime" ] ],
+];
+
+const REQUIRED_PERMISSIONS = new Set([ "id", "origin" ]);
 
 /**
  * Get FireFox history for users
@@ -15,12 +122,22 @@ import { querySqlite, Sqlite } from "../sqlite";
  * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxHistory`
  */
-export function firefoxHistory(sql: string, unfold: boolean, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxHistory[] {
+export function firefoxHistory(unfold: boolean, protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxHistory[] {
     const hits: FirefoxHistory[] = [];
     const client = unfold ? new Unfold() : undefined;
 
     for (const profile of profiles) {
-        const data = query(profile, "places.sqlite", sql, protocol);
+        const file = profile.tree.file("places.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = historySql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -72,6 +189,28 @@ export function firefoxHistory(sql: string, unfold: boolean, protocol: AccessorP
     return hits;
 }
 
+function historySql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const places = columns(profile, file, "moz_places", protocol);
+    const origins = columns(profile, file, "moz_origins", protocol);
+    const joined = places.has("origin_id") && origins.has("id");
+
+    const fields = joined
+        ? HISTORY.filter((field) => field[ 0 ] !== "frequency")
+        : HISTORY.filter((field) => field[ 1 ] === "moz_places");
+
+    const selected = resolve(fields, REQUIRED_HISTORY, (table: string, column: string) => (table === "moz_places" ? places : origins).has(column));
+    if (selected === undefined) {
+        return selected;
+    }
+
+    if (joined) {
+        selected.push("moz_origins.frecency AS frequency");
+        return `SELECT ${selected.join(", ")} FROM moz_places JOIN moz_origins ON moz_places.origin_id = moz_origins.id ORDER BY moz_places_id LIMIT ${limit} OFFSET ${offset}`;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM moz_places ORDER BY moz_places_id LIMIT ${limit} OFFSET ${offset}`;
+}
+
 /**
  * Get FireFox downloads for users
  * @param sql SQL query to running
@@ -79,10 +218,20 @@ export function firefoxHistory(sql: string, unfold: boolean, protocol: AccessorP
  * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxDownloads` or `ApplicationError`
  */
-export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxDownloads[] {
+export function firefoxDownloads(protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxDownloads[] {
     const hits: FirefoxDownloads[] = [];
     for (const profile of profiles) {
-        const data = query(profile, "places.sqlite", sql, protocol);
+        const file = profile.tree.file("places.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = downloadsSql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -142,6 +291,36 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
     return hits;
 }
 
+function downloadsSql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const places = columns(profile, file, "moz_places", protocol);
+    const annos = columns(profile, file, "moz_annos", protocol);
+    const attributes = columns(profile, file, "moz_anno_attributes", protocol);
+    const ready = [ "content", "dateAdded", "lastModified", "id", "place_id", "anno_attribute_id" ].every((column) => annos.has(column)) && attributes.has("name") && attributes.has("id");
+
+    if (!ready) {
+        return undefined;
+    }
+
+    const selected = resolve(DOWNLOAD_PLACES, REQUIRED_DOWNLOADS, (_table: string, column: string) => places.has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    return `SELECT ${selected.join(", ")},
+        MAX(CASE WHEN moz_anno_attributes.name = 'downloads/destinationFileURI' THEN moz_annos.content END) AS destination,
+        MAX(CASE WHEN moz_anno_attributes.name = 'downloads/metaData' THEN moz_annos.content END) AS metadata,
+        MIN(moz_annos.dateAdded) AS dateAdded,
+        MAX(moz_annos.lastModified) AS lastModified,
+        MIN(moz_annos.id) AS downloads_id
+        FROM moz_annos
+        JOIN moz_places ON moz_annos.place_id = moz_places.id
+        JOIN moz_anno_attributes ON moz_annos.anno_attribute_id = moz_anno_attributes.id
+        WHERE moz_anno_attributes.name IN ('downloads/destinationFileURI', 'downloads/metaData')
+        GROUP BY moz_annos.place_id
+        ORDER BY downloads_id
+        LIMIT ${limit} OFFSET ${offset}`;
+}
+
 /**
  * Get FireFox cookies for users
  * @param sql SQL query to running
@@ -149,10 +328,20 @@ export function firefoxDownloads(sql: string, protocol: AccessorProtocol, profil
  * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxCookies` or `ApplicationError`
  */
-export function firefoxCookies(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxCookies[] {
+export function firefoxCookies(protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxCookies[] {
     const cookies: FirefoxCookies[] = [];
     for (const profile of profiles) {
-        const data = query(profile, "cookies.sqlite", sql, protocol);
+        const file = profile.tree.file("cookies.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = cookiesSql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -198,6 +387,15 @@ export function firefoxCookies(sql: string, protocol: AccessorProtocol, profiles
     return cookies;
 }
 
+function cookiesSql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const cookies = columns(profile, file, "moz_cookies", protocol);
+    const selected = resolve(COOKIES, REQUIRED_COOKIES, (_table: string, column: string) => cookies.has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+    return `SELECT ${selected.join(", ")} FROM moz_cookies ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
+}
+
 /**
  * Get FireFox favicons for urls
  * @param sql SQL query to running
@@ -205,10 +403,20 @@ export function firefoxCookies(sql: string, protocol: AccessorProtocol, profiles
  * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxFavicons` or `ApplicationError`
  */
-export function firefoxFavicons(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxFavicons[] {
+export function firefoxFavicons(protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxFavicons[] {
     const favicons: FirefoxFavicons[] = [];
     for (const profile of profiles) {
-        const data = query(profile, "favicons.sqlite", sql, protocol);
+        const file = profile.tree.file("favicons.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = faviconsSql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -233,17 +441,37 @@ export function firefoxFavicons(sql: string, protocol: AccessorProtocol, profile
     return favicons;
 }
 
+function faviconsSql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const icons = columns(profile, file, "moz_icons", protocol);
+    const selected = resolve(FAVICONS, REQUIRED_FAVICONS, (_table: string, column: string) => icons.has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM moz_icons ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
+}
+
 /**
  * Get FireFox storage info
  * @param sql SQL query to running
  * @param protocol `AccessorProtocol` to use
  * @param profiles Array of `FirefoxProfiles`
- * @returns Array of `FirefoxFavicons` or `ApplicationError`
+ * @returns Array of `FirefoxStorage` or `ApplicationError`
  */
-export function firefoxStorage(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxStorage[] {
+export function firefoxStorage(protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxStorage[] {
     const storage: FirefoxStorage[] = [];
     for (const profile of profiles) {
-        const data = query(profile, "storage.sqlite", sql, protocol);
+        const file = profile.tree.file("storage.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = storageSql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -274,6 +502,22 @@ export function firefoxStorage(sql: string, protocol: AccessorProtocol, profiles
     return storage;
 }
 
+function storageSql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const origin = columns(profile, file, "origin", protocol);
+    if (origin.size === 0) {
+        return undefined;
+    }
+
+    const selected = resolve(STORAGE, REQUIRED_STORAGE, (_table: string, column: string) => origin.has(column));
+    if (selected === undefined || selected.length === 0) {
+        return undefined;
+    }
+
+    const order = [ "repository_id", "origin" ].filter((column) => origin.has(column));
+    const orderBy = order.length === 0 ? "" : ` ORDER BY ${order.join(", ")}`;
+    return `SELECT ${selected.join(", ")} FROM origin${orderBy} LIMIT ${limit} OFFSET ${offset}`;
+}
+
 /**
  * Determine the repository type
  * @param id Repo ID
@@ -296,10 +540,20 @@ function getRepo(id: number): Respository {
  * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxFormHistory` or `ApplicationError`
  */
-export function firefoxFormhistory(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxFormHistory[] {
+export function firefoxFormhistory(protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxFormHistory[] {
     const values: FirefoxFormHistory[] = [];
     for (const profile of profiles) {
-        const data = query(profile, "formhistory.sqlite", sql, protocol);
+        const file = profile.tree.file("formhistory.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = formHistorySql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -328,6 +582,23 @@ export function firefoxFormhistory(sql: string, protocol: AccessorProtocol, prof
     return values;
 }
 
+function formHistorySql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const history = columns(profile, file, "moz_formhistory", protocol);
+    const sources = columns(profile, file, "moz_sources", protocol);
+    const fields = sources.has("id") && sources.has("source") ? FORM_HISTORY : FORM_HISTORY.filter((field) => field[ 1 ] === "moz_formhistory");
+    const selected = resolve(fields, REQUIRED_FORM_HISTORY, (table, column) => (table === "moz_formhistory" ? history : sources).has(column));
+
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    if (sources.has("id") && sources.has("source")) {
+        return `SELECT ${selected.join(", ")} FROM moz_formhistory LEFT JOIN moz_history_to_sources ON moz_history_to_sources.history_id = moz_formhistory.id LEFT JOIN moz_sources ON moz_history_to_sources.source_id = moz_sources.id ORDER BY moz_formhistory.id LIMIT ${limit} OFFSET ${offset}`;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM moz_formhistory ORDER BY moz_formhistory.id LIMIT ${limit} OFFSET ${offset}`;
+}
+
 /**
  * Function to extract permissions entries
  * @param sql SQL query to running
@@ -335,10 +606,20 @@ export function firefoxFormhistory(sql: string, protocol: AccessorProtocol, prof
  * @param profiles Array of `FirefoxProfiles`
  * @returns Array of `FirefoxPermissions`
  */
-export function firefoxPermissions(sql: string, protocol: AccessorProtocol, profiles: FirefoxProfiles[]): FirefoxPermissions[] {
+export function firefoxPermissions(protocol: AccessorProtocol, profiles: FirefoxProfiles[], offset: number, limit: number): FirefoxPermissions[] {
     const values: FirefoxPermissions[] = [];
     for (const profile of profiles) {
-        const data = query(profile, "permissions.sqlite", sql, protocol);
+        const file = profile.tree.file("permissions.sqlite");
+        if (file instanceof FileError) {
+            continue;
+        }
+
+        const sql = permissionsSql(profile, file, protocol, limit, offset);
+        if (sql === undefined) {
+            continue;
+        }
+
+        const data = query(profile, file, sql, protocol);
         if (data instanceof ApplicationError) {
             continue;
         }
@@ -364,6 +645,16 @@ export function firefoxPermissions(sql: string, protocol: AccessorProtocol, prof
         }
     }
     return values;
+}
+
+function permissionsSql(profile: FirefoxProfiles, file: FileEntry, protocol: AccessorProtocol, limit: number, offset: number): string | undefined {
+    const perms = columns(profile, file, "moz_perms", protocol);
+    const selected = resolve(PERMISSIONS, REQUIRED_PERMISSIONS, (_table: string, column: string) => perms.has(column));
+    if (selected === undefined) {
+        return undefined;
+    }
+
+    return `SELECT ${selected.join(", ")} FROM moz_perms ORDER BY id LIMIT ${limit} OFFSET ${offset}`;
 }
 
 /**
@@ -395,6 +686,56 @@ function expireType(type: number): PermissionExpire {
 }
 
 /**
+ * Function to search for columns in a database table
+ * @param profile `FirefoxProfiles` object
+ * @param file `FileEntry` object
+ * @param protocol `AccessorProtocol` to use
+ * @returns `Set` of columns available
+ */
+function columns(profiles: FirefoxProfiles, file: FileEntry, table: string, protocol: AccessorProtocol): Set<string> {
+    const key = `${file.meta.display_path}|${table}`;
+    const cached = TABLE_SCHEMA.get(key);
+
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    const rows = query(profiles, file, `PRAGMA table_info(${table})`, protocol);
+    const found = new Set(rows instanceof ApplicationError
+        ? []
+        : rows.rows.map((row) => row[ "name" ] as string));
+    TABLE_SCHEMA.set(key, found);
+
+    return found;
+}
+
+/**
+ * Function to identify columns available to query
+ * @param fields Database schema to use to map columns to consistent fields
+ * @param required `Set` object listing required columns
+ * @param present Callback function to identify if a column is present
+ * @returns List of available columns or `undefined`
+ */
+function resolve(fields: [ string, string, string[] ][], required: Set<string>, present: (table: string, column: string) => boolean): string[] | undefined {
+    const selected: string[] = [];
+    for (const [ name, table, candidates ] of fields) {
+        const column = candidates.find((candidate) => present(table, candidate));
+        if (column === undefined) {
+            // Missing required column
+            if (required.has(name)) {
+                console.error(`Missing column: '${name}'`);
+                return undefined;
+            }
+            continue;
+        }
+
+        selected.push(column === name ? `${table}.${column}` : `${table}.${column} AS ${name}`);
+    }
+
+    return selected;
+}
+
+/**
  * Function to query sqlite database file
  * @param profile `FirefoxProfiles` object
  * @param name Name of sqlite file
@@ -402,11 +743,7 @@ function expireType(type: number): PermissionExpire {
  * @param protocol `AccessorProtocol` to use
  * @returns DB rows and source database evidence or `ApplicationError`
  */
-function query(profile: FirefoxProfiles, name: string, sql: string, protocol: AccessorProtocol): { evidence: string; rows: Record<string, unknown>[]; } | ApplicationError {
-    const file = profile.tree.file(name);
-    if (file instanceof FileError) {
-        return new ApplicationError(`SQLITE`, `could not find ${name}: ${file}`);
-    }
+function query(profile: FirefoxProfiles, file: FileEntry, sql: string, protocol: AccessorProtocol): { evidence: string; rows: Record<string, unknown>[]; } | ApplicationError {
     const evidence = file.meta.display_path;
 
     if (protocol === AccessorProtocol.Host) {
@@ -414,7 +751,7 @@ function query(profile: FirefoxProfiles, name: string, sql: string, protocol: Ac
         return rows instanceof ApplicationError ? rows : { evidence, rows };
     }
 
-    let db = profile.database.get(name);
+    let db = profile.database.get(file.meta.filename);
     if (db === undefined) {
         const opened = Sqlite.fromHandle(file.handle);
         if (opened instanceof ApplicationError) {
@@ -422,7 +759,7 @@ function query(profile: FirefoxProfiles, name: string, sql: string, protocol: Ac
         }
 
         db = opened instanceof ApplicationError ? null : opened;
-        profile.database.set(name, db);
+        profile.database.set(file.meta.filename, db);
     }
 
     if (db === null) {
