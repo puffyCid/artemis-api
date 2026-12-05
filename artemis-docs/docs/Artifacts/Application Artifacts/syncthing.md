@@ -16,11 +16,11 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Syn
 
 
 ```typescript
-import { PlatformType, Syncthing } from "./artemis-api/mod";
+import { PlatformType } from "./artemis-api/mod";
 
 
 function main() {
-  const client = new Syncthing(PlatformType.Linux);
+  const client = new Syncthing();
   const results = client.logs();
   console.log(JSON.stringify(results));
 }

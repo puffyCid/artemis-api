@@ -25,12 +25,13 @@ import {
     parseWordWheel,
 } from "./artemis-api/src/windows/registry/wordwheel";
 
-async function main() {
-    const path = "glob to NTUSER.DAT files";
-    const results = parseWordWheel(path);
+function main() {
+    const results = parseWordWheel();
 
-    console.log(results);
+    console.log(JSON.stringify(results));
 }
+
+main();
 ```
 
 ## Output Structure

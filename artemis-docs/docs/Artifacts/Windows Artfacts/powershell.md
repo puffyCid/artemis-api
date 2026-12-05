@@ -34,7 +34,7 @@ import {
 function main() {
   const results = powershellHistory();
 
-  console.log(results);
+  console.log(JSON.stringify(results));
 }
 ```
 

@@ -33,10 +33,10 @@ You have to use the artemis [api](../../API/overview.md) in order to collect
 Microsoft OneDrive information.
 
 ```typescript
-import { Format, OneDrive, Output, OutputType, PlatformType } from "./artemis-api/mod";
+import { Format, OneDrive, Output, OutputType } from "./artemis-api/mod";
 
 function main() {
-  const results = new OneDrive(PlatformType.Windows);
+  const results = new OneDrive();
   const output: Output = {
     name: "local",
     directory: "tmp",

@@ -22,7 +22,7 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Any
 import { PlatformType, RustDesk } from "../../../mod";
 
 function main() {
-    const results = new RustDesk(PlatformType.Linux);
+    const results = new RustDesk();
     const hits = results.logs();
 
     console.log(JSON.stringify(hits));

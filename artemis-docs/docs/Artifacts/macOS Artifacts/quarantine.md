@@ -27,6 +27,8 @@ function main() {
   const results = quarantineEvents();
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

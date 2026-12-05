@@ -43,10 +43,9 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Chr
 
 ```typescript
 import { Chromium } from "./artemis-api/mod";
-import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new Chromium(PlatformType.Darwin, false, BrowserType.Chromium);
+    const client = new Chromium();
     console.log(JSON.stringify(client.cookies()));
 }
 

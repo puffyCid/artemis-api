@@ -27,6 +27,8 @@ function main() {
   const results = firewallStatus();
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

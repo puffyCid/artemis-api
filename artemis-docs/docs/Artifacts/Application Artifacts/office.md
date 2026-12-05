@@ -22,11 +22,10 @@ You have to use the artemis [api](../../API/overview.md) in order to collect
 Microsoft Office information.
 
 ```typescript
-import { PlatformType } from "./artemis-api/mod";
 import { officeMruFiles } from "./artemis-api/src/applications/office";
 
 function main() {
-  const results = officeMruFiles(PlatformType.Darwin);
+  const results = officeMruFiles();
   console.log(results);
 }
 ```

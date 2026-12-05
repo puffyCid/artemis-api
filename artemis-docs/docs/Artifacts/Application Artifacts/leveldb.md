@@ -27,7 +27,7 @@ SQLite information.
 import { LevelDb, PlatformType, } from "./artemis-api/mod";
 
 function main() {
-    const info = new LevelDb("Path to leveldb directory", PlatformType.Linux);
+    const info = new LevelDb("Path to leveldb directory");
     console.log(JSON.stringify(info.tables()));
 }
 

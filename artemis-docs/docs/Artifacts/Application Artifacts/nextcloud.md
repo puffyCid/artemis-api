@@ -21,10 +21,9 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Nex
 
 ```typescript
 import { NextcloudClient } from "./artemis-api/mod";
-import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new NextcloudClient(PlatformType.Linux);
+    const client = new NextcloudClient();
 
     console.log(JSON.stringify(client.activityLogs()));
 }

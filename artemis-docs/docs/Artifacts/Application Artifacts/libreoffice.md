@@ -17,13 +17,10 @@ LibreOffice information.
 ## Sample API Script
 
 ```typescript
-import {
-  PlatformType,
-  recentFiles,
-} from "./artemis-api/mod";
+import { recentFiles } from "./artemis-api/mod";
 
 function main() {
-  const results = recentFiles(PlatformType.Darwin);
+  const results = recentFiles();
 
   console.log(results);
 }

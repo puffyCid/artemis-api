@@ -20,10 +20,8 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Ser
 import { serviceInstalls } from "./artemis-api/src/windows/eventlogs/services";
 
 function main() {
-  const data = serviceInstalls(
-    "C:\\Windows\\System32\\winevt\\Logs\\System.evtx",
-  );
-  console.log(data);
+  const results = serviceInstalls();
+  console.log(JSON.stringify(results));
 }
 
 main();

@@ -23,17 +23,11 @@ VSCode information.
 ## Sample API Script
 
 ```typescript
-import {
-  fileHistory,
-  getExtensions,
-  PlatformType,
-} from "./artemis-api/mod";
+import { Vscode } from "./artemis-api/mod";
 
 function main() {
-  const results = fileHistory(PlatformType.Darwin);
-  const data = getExtensions(PlatformType.Darwin);
-
-  console.log(results);
+    const client = new Vscode();
+    console.log(JSON.stringify(client.extensions));
 }
 ```
 
