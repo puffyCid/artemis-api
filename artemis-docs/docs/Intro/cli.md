@@ -49,7 +49,6 @@ Commands:
   systeminfo           Get systeminfo
   prefetch             windows: Parse Prefetch
   eventlogs            windows: Parse EventLogs
-  rawfilelisting       windows: Parse NTFS to get filelisting
   shimdb               windows: Parse ShimDatabase
   registry             windows: Parse Registry
   userassist           windows: Parse Userassist
@@ -80,7 +79,6 @@ Commands:
   sudologs-linux       linux: Grab Sudo logs
   journals             linux: Parse systemd Journal files
   logons               linux: Parse Logon files
-  rawfilelisting-ext4  linux: Parse the raw ext4 filesystem
   help                 Print this message or the help of the given subcommand(s)
 
 Options:
@@ -97,6 +95,75 @@ To collect a process listing you would type:
 ```
 artemis acquire processes
 ```
+
+### Disk Image Support
+
+Artemis supports parsing data from disk images. Currently artemis supports the following disk images
+
+- QCOW2
+- Raw
+- VHDX
+
+Artemis supports the following filesystems on disk images:
+
+- ext4
+- ntfs
+
+#### Parsing Disk Images
+
+Disk images can be parsed by appending the disk type to the artifact.
+
+For example, the command below will descend the file system to parse all Amcache.hve files in the disk image.  
+
+`artemis acquire amcache --alt-file vhdx:/home/analyst/Downloads/windows.vhdx!Windows/**/Amcache.hve`
+
+Artemis also supports viewing basic metadata on disk images, partitions, and filesystems.
+
+For example, the command below will show metadata associated with NTFS file system.
+
+`artemis disk filesystem --source raw:/home/analyst/Downloads/windows.raw`
+
+```json
+[
+  {
+    "source": "raw:/home/analyst/Downloads/max/ewf1",
+    "partition_id": "Partition0",
+    "volume_name": "",
+    "major_version": 3,
+    "minor_version": 1,
+    "volume_flags": 0,
+    "sector_size": 512,
+    "cluster_size": 4096,
+    "file_record_size": 1024,
+    "size": 52670670848,
+    "mft_byte_offset": 3221225472,
+    "serial_number": "326c195b6c191b65",
+  },
+  {
+    "source": "raw:/home/analyst/Downloads/max/ewf1",
+    "partition_id": "Partition1",
+    "volume_name": "",
+    "major_version": 3,
+    "minor_version": 1,
+    "volume_flags": 0,
+    "sector_size": 512,
+    "cluster_size": 4096,
+    "file_record_size": 1024,
+    "size": 489684480,
+    "mft_byte_offset": 163225600,
+    "serial_number": "368aa47e8aa43c6d",
+  }
+]
+```
+
+
+#### Disk Image Filelisting 
+
+Artemis supports producing filelistings from disk images using the `filelisting` artifact
+
+The command below produces a filelisting for a QCOW2 disk image.
+
+`artemis acquire --format sqlite filelisting --source qcow2:'/home/analyst/Downloads/ubuntu25.10'  --depth 99 --metadata`
 
 ## TOML Collections
 
