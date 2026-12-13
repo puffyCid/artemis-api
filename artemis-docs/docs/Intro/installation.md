@@ -4,7 +4,7 @@ sidebar_position: 2
 
 # Installation
 
-Artemis stable and nightly binaries may be obtained from the [Download](/download) page.
+Artemis stable and nightly binaries may be obtained from the [Downloads](/downloads) page.
 
 :::info
 
