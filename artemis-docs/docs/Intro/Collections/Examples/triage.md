@@ -94,6 +94,6 @@ filter = true
 sources = ["Persist"]
 
 [[artifacts]]
-artifact_name = "fseventsd"
+artifact_name = "fsevents"
 filter = true
 ```

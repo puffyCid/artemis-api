@@ -15,7 +15,7 @@ export default function DownloadPage(): React.JSX.Element {
           <header className={styles.header}>
             <h1 className={styles.title}>Download Artemis</h1>
             <p className={styles.lead}>
-              Select a preferred installation method. Both packages and binary files are available
+              Select a preferred installation method. Both packages and binary files are available.
             </p>
           </header>
 

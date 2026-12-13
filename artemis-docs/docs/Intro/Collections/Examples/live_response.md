@@ -125,7 +125,7 @@ artifact_name = "loginitems"
 artifact_name = "emond"
 
 [[artifacts]]
-artifact_name = "fseventsd"
+artifact_name = "fsevents"
 
 [[artifacts]]
 artifact_name = "launchd"

@@ -75,6 +75,11 @@ const config = {
         },
         items: [
           {
+            to: "/download",
+            label: "Download",
+            position: "left",
+          },
+          {
             type: "docSidebar",
             sidebarId: "artemisStart",
             position: "left",
@@ -114,6 +119,10 @@ const config = {
               {
                 label: "Tutorial",
                 to: "/docs/Intro",
+              },
+              {
+                label: "Download",
+                to: "/download",
               },
             ],
           },
