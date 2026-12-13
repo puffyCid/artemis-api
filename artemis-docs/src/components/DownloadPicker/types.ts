@@ -16,7 +16,7 @@ export type Arch = "x86_64" | "aarch64";
 /** Release format type */
 export type Format = "executable" | "msi" | "pkg" | "deb" | "rpm" | "musl";
 
-export type FormatOptions = {
+export type FormatOption = {
     id: Format;
     label: string;
     stableOnly?: boolean;
@@ -27,6 +27,7 @@ export type PlatformDefinition = {
     name: string;
     cue: string;
     arches: Arch[];
+    formats: FormatOption[];
     note?: string;
 };
 
