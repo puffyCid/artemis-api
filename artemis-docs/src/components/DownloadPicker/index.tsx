@@ -24,7 +24,7 @@ export default function DownloadPicker(): React.JSX.Element {
   const [channel, setChannel] = useState<Channel>("stable");
   const [platformId, setPlatformId] = useState<PlatformId>("windows");
   const [moreOpen, setMoreOpen] = useState(false);
-  
+
   const [arch, setArch] = useState<Arch>("x86_64");
   const [format, setFormat] = useState<Format | null>(null);
 
@@ -107,7 +107,7 @@ export default function DownloadPicker(): React.JSX.Element {
       </div>
 
       <div>
-        <h3 className={styles.sectionTitle}>Platform</h3>
+        <div className={styles.sectionTitle}>Platform</div>
         <div className={styles.tileGrid}>
           {PRIMARY_PLATFORMS.map((p) => (
             <PlatformTile
@@ -153,7 +153,7 @@ export default function DownloadPicker(): React.JSX.Element {
 
       <div className={styles.panel}>
         <div className={styles.panelHeader}>
-          <h3 className={styles.panelTitle}>{platform.name}</h3>
+          <div className={styles.panelTitle}>{platform.name}</div>
           <span className={styles.panelMeta}>
             {channel === "stable" ? STABLE_VERSION : "nightly"}
           </span>

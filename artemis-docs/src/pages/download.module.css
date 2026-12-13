@@ -1,0 +1,23 @@
+.main {
+  padding: 2rem 0 3rem;
+}
+
+.header {
+  margin-bottom: 0.5rem;
+}
+
+.title {
+  margin-bottom: 0.5rem;
+}
+
+.lead {
+  max-width: 42rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 1.05rem;
+}
+
+.footerNote {
+  margin-top: 1.5rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.95rem;
+}
