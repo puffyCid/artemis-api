@@ -7,7 +7,7 @@ export const STABLE_VERSION = "v0.20.0";
 const REPO = "https://github.com/puffyCid/artemis";
 
 /**
- * Most popular platforms support by artemis
+ * Most popular platforms supported by artemis
  */
 export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
     {
@@ -94,7 +94,7 @@ export const ALL_PLATFORMS: PlatformDefinition[] = [
  * @param id `PlatformId` type
  * @returns `PlatformDefinition` or `undefined`
  */
-export function getPlatforms(id: PlatformId): PlatformDefinition | undefined {
+export function getPlatform(id: PlatformId): PlatformDefinition | undefined {
     return ALL_PLATFORMS.find((plat) => plat.id === id);
 }
 
@@ -102,10 +102,11 @@ export function getPlatforms(id: PlatformId): PlatformDefinition | undefined {
  * Return what formats should be visible depending on channel type (nightly vs stable)
  * @param platform `PlatformDefinition` type
  * @param channel `Channel` type
+ * @param arch `Arch` type
  * @returns `FormatOptions` object
  */
-export function visibleFormats(platform: PlatformDefinition, channel: Channel): FormatOption[] {
-    return platform.formats.filter((f) => !(channel === "nightly" && f.stableOnly))
+export function visibleFormats(platform: PlatformDefinition, channel: Channel, arch: Arch): FormatOption[] {
+    return platform.formats.filter((f) => !(channel === "nightly" && f.stableOnly) && isAvailable(platform.id, arch, f.id, channel));
 }
 
 /**
@@ -152,9 +153,12 @@ export function isAvailable(platform: PlatformId, arch: Arch, format: Format, ch
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
- * @returns Artemis filename
+ * @returns Artemis filename or `null`
  */
-export function assetFilename(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string {
+export function assetFilename(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string | null {
+    if (!isAvailable(platform, arch, format, channel)) {
+        return null;
+    }
     const version = channel === "stable" ? STABLE_VERSION : "nightly";
 
     if (platform === "windows") {
@@ -203,10 +207,11 @@ export function assetFilename(platform: PlatformId, arch: Arch, format: Format, 
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
- * @returns The URL hosting the download
+ * @returns The URL hosting the download or `null`
  */
-export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string {
+export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string | null {
     const name = assetFilename(platform, arch, format, channel);
+    if (!name) return null;
 
     if (channel === "nightly") {
         return `${REPO}/releases/download/nightly/${name}`;
@@ -221,10 +226,29 @@ export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, ch
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
- * @returns The URL hosting the hash
+ * @returns The URL hosting the hash or `null`
  */
-export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string {
-    return `${downloadUrl(platform, arch, format, channel)}.sha256`;
+export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string | null {
+    const url = downloadUrl(platform, arch, format, channel);
+
+    return url ? `${url}.sha256` : null;
+}
+
+/**
+ * Return the download download info for the artemis binary
+ * @param platform `PlatformId`
+ * @param arch `Arch`
+ * @param format `Format`
+ * @param channel `Channel`
+ * @returns Object that contains download info or `null`
+ */
+export function resolveDownload(platform: PlatformId, arch: Arch, format: Format, channel: Channel): { filename: string; url: string; checksum: string } | null {
+    const filename = assetFilename(platform, arch, format, channel);
+    const url = downloadUrl(platform, arch, format, channel);
+    const checksum = checksumUrl(platform, arch, format, channel);
+
+    if (!filename || !url || !checksum) return null;
+    return { filename, url, checksum };
 }
 
 /** Artemis release page */
