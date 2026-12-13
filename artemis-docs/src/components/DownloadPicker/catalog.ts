@@ -235,7 +235,7 @@ export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, ch
 }
 
 /**
- * Return the download download info for the artemis binary
+ * Return the download info for the artemis binary
  * @param platform `PlatformId`
  * @param arch `Arch`
  * @param format `Format`
