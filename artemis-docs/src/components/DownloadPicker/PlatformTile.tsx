@@ -22,4 +22,3 @@ export function PlatformTile({ platform, selected, onSelect }: PlatformTileProps
         </button>
     );
 }
- }
