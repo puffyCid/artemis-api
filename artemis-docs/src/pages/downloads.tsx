@@ -7,7 +7,7 @@ import styles from "./download.module.css";
 export default function DownloadPage(): React.JSX.Element {
   return (
     <Layout
-      title="Download"
+      title="Downloads"
       description="Download the latest Artemis stable or nightly release for Windows, macOS, Linux, and more."
     >
       <main className={styles.main}>

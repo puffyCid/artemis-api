@@ -75,8 +75,8 @@ const config = {
         },
         items: [
           {
-            to: "/download",
-            label: "Download",
+            to: "/downloads",
+            label: "Downloads",
             position: "left",
           },
           {
@@ -121,8 +121,8 @@ const config = {
                 to: "/docs/Intro",
               },
               {
-                label: "Download",
-                to: "/download",
+                label: "Downloads",
+                to: "/downloads",
               },
             ],
           },
