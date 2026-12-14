@@ -11,7 +11,7 @@ Artemis supports running and parsing artifacts on an ESXi system. Most ESXi arti
 You do not have to run artemis on ESXi in order to parse ESXi artifacts.  
 You can collect ESXi artifacts using tools like [UAC](https://github.com/tclahr/uac) and parse locally.
 
-All ESXi artifacts parsed via the artemis API can be parsed locally!
+All ESXi artifacts parsed via the artemis API can be parsed locally
 
 :::
 

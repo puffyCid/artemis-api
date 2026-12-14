@@ -165,10 +165,8 @@ If you want to compile artemis for ESXi you will need [cross](https://github.com
 
 1. Run `just vib` and you will get a vSphere Installation Bundles (VIB) package
 
-:::warning
+:::info
 
-Unsigned 3rd party binaries are discouraged on ESXi appliances.
-
-[UAC](https://github.com/tclahr/uac) is recommended if you want to collect data without using a 3rd party binary.
+You can also run the Linux musl binary on ESXi
 
 :::
