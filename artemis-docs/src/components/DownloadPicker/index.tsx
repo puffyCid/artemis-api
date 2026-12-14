@@ -16,34 +16,43 @@ import { PlatformTile } from "./PlatformTile";
 import { Arch, Channel, Format, PlatformId } from "./types";
 import styles from "./styles.module.css";
 
+/**
+ * Return arch string
+ * @param arch `Arch` type
+ * @returns Arch string
+ */
 function archLabel(arch: Arch): string {
   return arch === "x86_64" ? "64-bit (x86_64)" : "ARM64 (aarch64)";
 }
 
+/**
+ * Function to setup download interface
+ * @returns `React.JSX.Element` object
+ */
 export default function DownloadPicker(): React.JSX.Element {
-  const [channel, setChannel] = useState<Channel>("stable");
-  const [platformId, setPlatformId] = useState<PlatformId>("windows");
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [ channel, setChannel ] = useState<Channel>("stable");
+  const [ platformId, setPlatformId ] = useState<PlatformId>("windows");
+  const [ moreOpen, setMoreOpen ] = useState(false);
 
-  const [arch, setArch] = useState<Arch>("x86_64");
-  const [format, setFormat] = useState<Format | null>(null);
+  const [ arch, setArch ] = useState<Arch>("x86_64");
+  const [ format, setFormat ] = useState<Format | null>(null);
 
   const platform = getPlatform(platformId)!;
   const selectedIsMore = MORE_PLATFORMS.some((p) => p.id === platformId);
 
   const activeArch = platform.arches.includes(arch)
     ? arch
-    : platform.arches[0];
+    : platform.arches[ 0 ];
 
   const formats = useMemo(
     () => visibleFormats(platform, channel, activeArch),
-    [platform, channel, activeArch],
+    [ platform, channel, activeArch ],
   );
 
   const activeFormat =
     format && formats.some((f) => f.id === format)
       ? format
-      : (formats[0]?.id ?? null);
+      : (formats[ 0 ]?.id ?? null);
 
   const download =
     activeFormat != null
@@ -55,19 +64,22 @@ export default function DownloadPicker(): React.JSX.Element {
     if (!next) return;
     setPlatformId(id);
 
-    setArch(next.arches[0]);
-    setFormat(null); 
-    
+    setArch(next.arches[ 0 ]);
+    setFormat(null);
+
     if (MORE_PLATFORMS.some((p) => p.id === id)) {
       setMoreOpen(true);
     }
   }
 
-  async function copyChecksum() {
+  /**
+   * Copy SHA256 hash to clipboard
+   */
+  async function copyChecksum(): Promise<void> {
     if (!download) return;
     try {
       await navigator.clipboard.writeText(download.checksum);
-    } catch(err) {
+    } catch (err) {
       console.error(`Failed to copy checksum URL: ${err}`);
     }
   }
@@ -189,7 +201,7 @@ export default function DownloadPicker(): React.JSX.Element {
         ) : null}
 
         {channel === "nightly" &&
-        platform.formats.some((f) => f.stableOnly) ? (
+          platform.formats.some((f) => f.stableOnly) ? (
           <p className={styles.hint}>
             Installer packages are stable-only. Nightly ships executables.
           </p>

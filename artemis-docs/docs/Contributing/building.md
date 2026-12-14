@@ -75,17 +75,9 @@ Full list of just commands (via `just --list`)
 
 ```just
 Available recipes:
-    accessor                    # Test only the Accessor workflow
     build                       # Build the entire artemis project.
     complex                     # Review complexity with scc
     default                     # Run cargo clippy on artemis project
-    end2end                     # Run End to End tests
-    filesystem                  # Test only the FileSystem functions
-    nextest                     # Test the entire artemis project using nextest
-    output                      # Test only the Output workflow
-    runtime                     # Test only the JavaScript runtime
-    test                        # Test the entire artemis project
-    timeline                    # Test only the timelining functions
 
     [artifacts]
     ese                         # Test only the ESE parsing functions
@@ -107,7 +99,6 @@ Available recipes:
     cli                         # Just build the artemis binary
     duck                        # Build artemis binary with all features enabled
     forensics                   # Just build the forensics library
-    profile                     # Just build the artemis binary and enable profiling
     slim                        # Just build the artemis binary. But do not enable Yara-X or remote upload support
     tiny                        # Build artemis binary with all features disabled
 
@@ -124,11 +115,27 @@ Available recipes:
     rpm                         # Package Artemis into RPM file
     vib                         # Package Artemis into ESXi VIB file
 
+    [performance]
+    bench filter=""             # Benchmark with Criterion. Can filter by supported artifacts, for example "amcache"
+    benchdivan filter=""        # Benchmark with Divan. Can filter by supported artifacts, for example "amcache"
+    benchgg filter=""           # Benchmark with Gungraun instruction counts. Requires Linux and Valgrind installed. Can filter by supported artifacts, for example "*amcache*"
+
     [setup]
     setup-fedora                # Setup Artemis development environment for Fedora
     setup-macos                 # Setup Artemis development environment for macOS
     setup-ubuntu                # Setup Artemis development environment for Ubuntu
     setup-windows               # Setup Artemis development environment for Windows
+
+    [testing]
+    accessor                    # Test only the Accessor workflow
+    disk                        # Test only the Disk Info workflow
+    end2end                     # Run End to End tests
+    filesystem                  # Test only the FileSystem functions
+    nextest                     # Test the entire artemis project using nextest
+    output                      # Test only the Output workflow
+    runtime                     # Test only the JavaScript runtime
+    test                        # Test the entire artemis project
+    timeline                    # Test only the timelining functions
 ```
 
 :::info

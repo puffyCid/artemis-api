@@ -6,9 +6,14 @@ import styles from "./styles.module.css";
 type PlatformTileProps = {
     platform: PlatformDefinition;
     selected: boolean;
-    onSelect: (platformId: PlatformDefinition["id"]) => void;
+    onSelect: (platformId: PlatformDefinition[ "id" ]) => void;
 };
 
+/**
+ * Setup platform tile
+ * @param param0 Object associated with platform
+ * @returns `React.JSX.Element` object
+ */
 export function PlatformTile({ platform, selected, onSelect }: PlatformTileProps): React.JSX.Element {
     return (
         <button
