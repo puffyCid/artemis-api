@@ -14,7 +14,7 @@ export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
         id: "windows",
         name: "Windows",
         cue: "x64 & ARM",
-        arches: ["x86_64", "aarch64"],
+        arches: [ "x86_64", "aarch64" ],
         formats: [
             { id: "msi", label: "MSI installer", stableOnly: true },
             { id: "executable", label: "Executable (ZIP)" },
@@ -24,7 +24,7 @@ export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
         id: "macos",
         name: "macOS",
         cue: "Intel & Apple Silicon",
-        arches: ["x86_64", "aarch64"],
+        arches: [ "x86_64", "aarch64" ],
         formats: [
             { id: "pkg", label: "PKG installer", stableOnly: true },
             { id: "executable", label: "Executable (tar.gz)" },
@@ -34,7 +34,7 @@ export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
         id: "linux",
         name: "Linux",
         cue: "x64, ARM, musl",
-        arches: ["x86_64", "aarch64"],
+        arches: [ "x86_64", "aarch64" ],
         formats: [
             { id: "deb", label: "DEB", stableOnly: true },
             { id: "rpm", label: "RPM", stableOnly: true },
@@ -51,32 +51,32 @@ export const MORE_PLATFORMS: PlatformDefinition[] = [
     {
         id: "freebsd",
         name: "FreeBSD",
-        cue: "Executable",
-        arches: ["x86_64"],
-        formats: [{ id: "executable", label: "Executable (tar.gz)" }],
+        cue: "x64 & ARM",
+        arches: [ "x86_64", "aarch64" ],
+        formats: [ { id: "executable", label: "Executable (tar.gz)" } ],
     },
     {
         id: "openbsd",
         name: "OpenBSD",
         cue: "Not in current releases",
-        arches: ["x86_64"],
-        formats: [{ id: "executable", label: "Executable (tar.gz)" }],
+        arches: [ "x86_64" ],
+        formats: [ { id: "executable", label: "Executable (tar.gz)" } ],
         note: "Supported by Artemis, but no GitHub release asset yet.",
     },
     {
         id: "esxi",
         name: "ESXi",
         cue: "Not in current releases",
-        arches: ["x86_64"],
-        formats: [{ id: "executable", label: "Executable" }],
+        arches: [ "x86_64" ],
+        formats: [ { id: "executable", label: "Executable" } ],
         note: "Supported by Artemis, but no GitHub release asset yet.",
     },
     {
         id: "illumos",
         name: "Illumos",
         cue: "Not in current releases",
-        arches: ["x86_64"],
-        formats: [{ id: "executable", label: "Executable (tar.gz)" }],
+        arches: [ "x86_64" ],
+        formats: [ { id: "executable", label: "Executable (tar.gz)" } ],
         note: "Supported by Artemis, but no GitHub release asset yet.",
     },
 ];
@@ -119,7 +119,7 @@ export function visibleFormats(platform: PlatformDefinition, channel: Channel, a
  */
 export function isAvailable(platform: PlatformId, arch: Arch, format: Format, channel: Channel): boolean {
     // Nightly releases do not have packages
-    if (channel === "nightly" && ["msi", "pkg", "deb", "rpm"].includes(format)) {
+    if (channel === "nightly" && [ "msi", "pkg", "deb", "rpm" ].includes(format)) {
         return false;
     }
 
@@ -127,17 +127,16 @@ export function isAvailable(platform: PlatformId, arch: Arch, format: Format, ch
         case "windows":
             return format === "msi" || format === "executable";
         case "macos":
-            // Stable: PKG only. Nightly: tarball only.
-            if (channel === "stable") return format === "pkg";
-            return format === "executable";
+            // Stable: PKG only. Nightly: executable only.
+            return format === "pkg" || format === "executable";
         case "linux":
-            if (format === "musl") return arch === "x86_64";
+            if (format === "musl") return true;
             if (format === "rpm") return channel === "stable" && arch === "x86_64";
             if (format === "deb") return channel === "stable" && arch === "x86_64";
             if (format === "executable") return true;
             return false;
         case "freebsd":
-            return format === "executable" && arch === "x86_64";
+            return format === "executable";
         case "openbsd":
         case "esxi":
         case "illumos":
@@ -172,7 +171,9 @@ export function assetFilename(platform: PlatformId, arch: Arch, format: Format, 
     if (platform === "macos") {
         const target = `${arch}-apple-darwin`;
         if (format === "pkg") return `artemis-${version}.${target}.pkg`;
-        return `artemis-nightly-${target}.tar.gz`;
+        return channel === "stable"
+            ? `artemis-${version}-${target}.tar.gz`
+            : `artemis-nightly-${target}.tar.gz`;
     }
 
     if (platform === "linux") {
@@ -242,7 +243,7 @@ export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, ch
  * @param channel `Channel`
  * @returns Object that contains download info or `null`
  */
-export function resolveDownload(platform: PlatformId, arch: Arch, format: Format, channel: Channel): { filename: string; url: string; checksum: string } | null {
+export function resolveDownload(platform: PlatformId, arch: Arch, format: Format, channel: Channel): { filename: string; url: string; checksum: string; } | null {
     const filename = assetFilename(platform, arch, format, channel);
     const url = downloadUrl(platform, arch, format, channel);
     const checksum = checksumUrl(platform, arch, format, channel);

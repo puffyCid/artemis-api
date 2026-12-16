@@ -3,13 +3,13 @@ export type Channel = "stable" | "nightly";
 
 /** OS target */
 export type PlatformId =
-    "windows" 
-    | "macos" 
-    | "linux" 
-    | "freebsd" 
+    "windows"
+    | "macos"
+    | "linux"
+    | "freebsd"
     | "openbsd"
     | "esxi"
-    | "illumos"
+    | "illumos";
 
 export type Arch = "x86_64" | "aarch64";
 
