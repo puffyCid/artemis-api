@@ -10,13 +10,13 @@ export interface DocsReleaseFields {
 const FALLBACK: DocsReleaseFields = {
     channel: "nightly",
     version: "nightly",
-    stableVersion: "v0.21.0",
+    stableVersion: "v0.20.0",
     versions: [],
-}
+};
 
 /**
  * Function to get documentation metadata
- * @param customFields Read the documentation metadata from docusaurs
+ * @param customFields Read the documentation metadata from docusaurus
  * @returns `DocsReleaseFields`
  */
 export function readDocsRelease(customFields: Record<string, unknown> | undefined): DocsReleaseFields {

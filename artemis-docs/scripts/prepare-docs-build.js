@@ -5,11 +5,11 @@ const fs = require("fs");
 const path = require("path");
 
 const versionsPath = path.join(__dirname, "..", "docs-versions.json");
-const fallbackLatest = "v0.21.0";
+const fallbackLatest = "v0.20.0";
 
 function readTags() {
     try {
-        return execSync("git tag -l 'v*' --sort=v:refname", {
+        return execSync("git tag -l 'v*' --sort=-v:refname", {
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
         })

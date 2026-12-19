@@ -5,6 +5,35 @@ const { themes } = require("prism-react-renderer");
 const lightTheme = themes.github;
 const darkTheme = themes.dracula;
 
+const fs = require("fs");
+const path = require("path");
+const versionsPath = path.join(__dirname, "docs-versions.json");
+const versionsFile = JSON.parse(fs.readFileSync(versionsPath, "utf8"));
+
+
+const channel = process.env.DOCS_CHANNEL === "stable" ? "stable" : "nightly";
+const stableVersion = process.env.DOCS_STABLE_VERSION || versionsFile.latest || "v0.20.0";
+const version = process.env.DOCS_VERSION || (channel === "stable" ? stableVersion : "nightly");
+const versions = Array.isArray(versionsFile.versions) ? versionsFile.versions : [];
+const baseUrl = process.env.DOCS_BASE_URL || "/artemis-api";
+const editRef = channel === "stable" ? version : "main";
+
+const siteRoot = "https://puffycid.github.io/artemis-api";
+const versionItems = [
+  {
+    href: `${siteRoot}/`,
+    label: `Latest stable (${stableVersion})`,
+  },
+  {
+    href: `${siteRoot}/nightly/`,
+    label: "Nightly",
+  },
+  ...versions.map((/** @type {string} */ entry) => ({
+    href: `${siteRoot}/${entry}/`,
+    label: entry,
+  })),
+];
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Artemis",
@@ -20,10 +49,16 @@ const config = {
   themes: ["@docusaurus/theme-mermaid"],
 
   // Set the production url of your site here
-  url: "https://github.com",
+  url: "https://puffycid.github.io",
   // Set the /<baseUrl>/ pathname under which your site is served
   // For GitHub pages deployment, it is often '/<projectName>/'
-  baseUrl: "/artemis-api",
+  baseUrl,
+  customFields: {
+    channel,
+    version,
+    stableVersion,
+    versions
+  },
 
   // GitHub pages deployment config.
   // If you aren't using GitHub pages, you don't need these.
@@ -51,7 +86,7 @@ const config = {
           // Please change this to your repo.
           // Remove this to remove the "edit this page" links.
           editUrl:
-            "https://github.com/puffyCid/artemis-api/tree/main/artemis-docs/",
+            `https://github.com/puffyCid/artemis-api/tree/${editRef}/artemis-docs/`,
           showLastUpdateTime: true,
           showLastUpdateAuthor: true,
         },
@@ -102,6 +137,12 @@ const config = {
             sidebarId: "artemisContributing",
             position: "left",
             label: "Contributing",
+          },
+          {
+            type: "dropdown",
+            label: channel === "nightly" ? "Nightly" : version,
+            position: "right",
+            items: versionItems,
           },
           {
             href: "https://github.com/puffyCid/artemis",

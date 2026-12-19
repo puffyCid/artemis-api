@@ -174,7 +174,7 @@ There are currently two versions of the artemis API:
 - Stable release tags
 
 The main branch of the API will always support the [nightly version](https://github.com/puffyCid/artemis/releases/tag/nightly) of artemis.
-The stable release align with the stable release versions artemis.
+The stable artemis-api releases align with the stable release versions of artemis.
 
 
 *Most* of public artemis API is stable and will not heavily change between releases. Typically you can use latest released version of artemis against the nightly API.
