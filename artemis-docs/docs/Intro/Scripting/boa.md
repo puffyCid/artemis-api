@@ -39,7 +39,7 @@ All three let you script forensic collections and parsing
 2. A TypeScript to JavaScript bundler
    - [esbuild](https://esbuild.github.io/). Is a a popular one and is extremely
      fast
-
+3. Download the latest stable version of the artemis API (or clone the artemis-api repo for the nightly features)
 
 ### Is any Sandboxing done for BoaJS?
 
