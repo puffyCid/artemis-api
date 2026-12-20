@@ -1,0 +1,17 @@
+.banner {
+  background: #3d2e00;
+  color: #fff8e6;
+  text-align: center;
+  padding: 0.6rem 1rem;
+  font-size: 0.95rem;
+}
+
+.banner a {
+  color: #ffe08a;
+  font-weight: 600;
+}
+
+.banner code {
+  color: inherit;
+  background: rgba(255, 255, 255, 0.12);
+}

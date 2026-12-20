@@ -213,7 +213,7 @@ export function assetFilename(platform: PlatformId, arch: Arch, format: Format, 
  * @returns The URL hosting the download or `null`
  */
 export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel, stableVersion = FALLBACK_STABLE_VERSION): string | null {
-    const name = assetFilename(platform, arch, format, channel);
+    const name = assetFilename(platform, arch, format, channel, stableVersion);
     if (!name) return null;
 
     if (channel === "nightly") {
@@ -257,7 +257,7 @@ export function resolveDownload(platform: PlatformId, arch: Arch, format: Format
 }
 
 /**
- * Return the Docusaurus page for a stable Artemis tag
+ * Return the artemis binary release for a stable Artemis tag
  * @param stableVersion Artemis stable tag
  * @returns Release page URL
  */
