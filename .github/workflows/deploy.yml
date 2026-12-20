@@ -14,14 +14,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build and Deploy Documentation
+  nightly:
+    name: Build and Deploy Nightly Documentation
+    if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions: 
-      contents: write # Needed to publish to GitHub Pages
+    permissions:
+      contents: write # Need to pbublish github pages
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: main
+          fetch-tags: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -30,25 +33,68 @@ jobs:
           cache-dependency-path: ./artemis-docs
 
       - name: Install dependencies
-        run: |
-          npm ci
+        run: npm ci
         working-directory: ./artemis-docs
-      - name: Build website
+
+      - name: Build nightly website
+        env:
+          DOCS_CHANNEL: nightly
+          DOCS_VERSION: nightly
+          DOCS_BASE_URL: /artemis-api/nightly
         run: npm run build
         working-directory: ./artemis-docs
 
-      # Popular action to deploy to GitHub Pages:
-      # Docs: https://github.com/peaceiris/actions-gh-pages#%EF%B8%8F-docusaurus
-      - name: Deploy to GitHub Pages
-        uses: peaceiris/actions-gh-pages@4f9cc6602d3f66b9c108549d475ec49e8ef4d45e # v4.0.0
+      - name: Deploy nightly docs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/script/publish-docs.sh ./artemis-docs/build nightly
+
+  stable:
+    name: Build and Deploy Stable Documentation
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Need to pbublish github pages
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          # Build output to publish to the `gh-pages` branch:
-          publish_dir: ./artemis-docs/build
-          # The following lines assign commit authorship to the official
-          # GH-Actions bot for deploys to `gh-pages` branch:
-          # https://github.com/actions/checkout/issues/13#issuecomment-724415212
-          # The GH actions bot is used by default if you didn't specify the two fields.
-          # You can swap them out with your own user credentials.
-          user_name: github-actions[bot]
-          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ./artemis-docs
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: ./artemis-docs
+
+      - name: Build default stable website
+        env:
+          DOCS_CHANNEL: stable
+          DOCS_VERSION: ${{ github.ref_name }}
+          DOCS_STABLE_VERSION: ${{ github.ref_name }}
+          DOCS_BASE_URL: /artemis-api
+        run: npm run build
+        working-directory: ./artemis-docs
+
+      - name: Deploy default stable docs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/script/publish-docs.sh ./artemis-docs/build
+
+      - name: Build pinned stable website
+        env:
+          DOCS_CHANNEL: stable
+          DOCS_VERSION: ${{ github.ref_name }}
+          DOCS_STABLE_VERSION: ${{ github.ref_name }}
+          DOCS_BASE_URL: /artemis-api/${{ github.ref_name }}
+        run: npm run build
+        working-directory: ./artemis-docs
+
+      - name: Deploy pinned stable docs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+        run: bash .github/script/publish-docs.sh ./artemis-docs/build "${REF_NAME}"
