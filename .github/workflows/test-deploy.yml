@@ -17,21 +17,42 @@ jobs:
   test-deploy:
     name: Test deployment
     runs-on: ubuntu-latest
-    permissions: 
+    permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: nightly
+            version: nightly
+            stable_version: v0.0.0
+            base_url: /artemis-api/nightly
+          - channel: stable
+            version: v0.0.0
+            stable_version: v0.0.0
+            base_url: /artemis-api
+          - channel: stable
+            version: v0.0.0
+            stable_version: v0.0.0
+            base_url: /artemis-api/v0.0.0
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          fetch-tags: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: ./artemis-docs
 
       - name: Install dependencies
         run: npm ci
         working-directory: ./artemis-docs
+
       - name: Test build website
+        env:
+          DOCS_CHANNEL: ${{ matrix.channel }}
+          DOCS_VERSION: ${{ matrix.version }}
+          DOCS_STABLE_VERSION: ${{ matrix.stable_version }}
+          DOCS_BASE_URL: ${{ matrix.base_url }}
         run: npm run build
         working-directory: ./artemis-docs
