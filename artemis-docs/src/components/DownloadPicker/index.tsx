@@ -6,11 +6,13 @@ import {
   NIGHTLY_RELEASE_PAGE,
   PRIMARY_PLATFORMS,
   RELEASES_PAGE,
-  STABLE_VERSION,
   getPlatform,
   resolveDownload,
+  stableReleasePage,
   visibleFormats,
 } from "./catalog";
+import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import { readDocsRelease } from "@site/src/docsRelease";
 import { ChipGroup } from "./ChipGroup";
 import { PlatformTile } from "./PlatformTile";
 import { Arch, Channel, Format, PlatformId } from "./types";
@@ -30,7 +32,11 @@ function archLabel(arch: Arch): string {
  * @returns `React.JSX.Element` object
  */
 export default function DownloadPicker(): React.JSX.Element {
-  const [ channel, setChannel ] = useState<Channel>("stable");
+  const { siteConfig } = useDocusaurusContext();
+  const release = readDocsRelease(siteConfig.customFields);
+
+  const stableVersion = release.stableVersion;
+  const [ channel, setChannel ] = useState<Channel>(release.channel);
   const [ platformId, setPlatformId ] = useState<PlatformId>("windows");
   const [ moreOpen, setMoreOpen ] = useState(false);
 
@@ -56,7 +62,7 @@ export default function DownloadPicker(): React.JSX.Element {
 
   const download =
     activeFormat != null
-      ? resolveDownload(platformId, activeArch, activeFormat, channel)
+      ? resolveDownload(platformId, activeArch, activeFormat, channel, stableVersion)
       : null;
 
   function selectPlatform(id: PlatformId) {
@@ -100,7 +106,7 @@ export default function DownloadPicker(): React.JSX.Element {
             setFormat(null);
           }}
         >
-          Stable {STABLE_VERSION}
+          Stable {stableVersion}
         </button>
         <button
           type="button"
@@ -167,7 +173,7 @@ export default function DownloadPicker(): React.JSX.Element {
         <div className={styles.panelHeader}>
           <div className={styles.panelTitle}>{platform.name}</div>
           <span className={styles.panelMeta}>
-            {channel === "stable" ? STABLE_VERSION : "nightly"}
+            {channel === "stable" ? stableVersion : "nightly"}
           </span>
         </div>
 
@@ -241,7 +247,7 @@ export default function DownloadPicker(): React.JSX.Element {
               <Link
                 className="button button--link"
                 href={
-                  channel === "nightly" ? NIGHTLY_RELEASE_PAGE : RELEASES_PAGE
+                  channel === "nightly" ? NIGHTLY_RELEASE_PAGE : stableReleasePage(stableVersion)
                 }
               >
                 All assets on GitHub

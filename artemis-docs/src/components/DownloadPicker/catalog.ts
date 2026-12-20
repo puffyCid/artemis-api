@@ -1,7 +1,7 @@
 import { Arch, Channel, Format, FormatOption, PlatformDefinition, PlatformId } from "./types";
 
 /** Current stable version of artemis */
-export const STABLE_VERSION = "v0.20.0";
+export const FALLBACK_STABLE_VERSION = "v0.20.0";
 
 /** Artemis Git repo */
 const REPO = "https://github.com/puffyCid/artemis";
@@ -14,7 +14,7 @@ export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
         id: "windows",
         name: "Windows",
         cue: "x64 & ARM",
-        arches: [ "x86_64", "aarch64" ],
+        arches: ["x86_64", "aarch64"],
         formats: [
             { id: "msi", label: "MSI installer", stableOnly: true },
             { id: "executable", label: "Executable (ZIP)" },
@@ -24,7 +24,7 @@ export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
         id: "macos",
         name: "macOS",
         cue: "Intel & Apple Silicon",
-        arches: [ "x86_64", "aarch64" ],
+        arches: ["x86_64", "aarch64"],
         formats: [
             { id: "pkg", label: "PKG installer", stableOnly: true },
             { id: "executable", label: "Executable (tar.gz)" },
@@ -34,7 +34,7 @@ export const PRIMARY_PLATFORMS: PlatformDefinition[] = [
         id: "linux",
         name: "Linux",
         cue: "x64, ARM, musl",
-        arches: [ "x86_64", "aarch64" ],
+        arches: ["x86_64", "aarch64"],
         formats: [
             { id: "deb", label: "DEB", stableOnly: true },
             { id: "rpm", label: "RPM", stableOnly: true },
@@ -52,31 +52,31 @@ export const MORE_PLATFORMS: PlatformDefinition[] = [
         id: "freebsd",
         name: "FreeBSD",
         cue: "x64 & ARM",
-        arches: [ "x86_64", "aarch64" ],
-        formats: [ { id: "executable", label: "Executable (tar.gz)" } ],
+        arches: ["x86_64", "aarch64"],
+        formats: [{ id: "executable", label: "Executable (tar.gz)" }],
     },
     {
         id: "openbsd",
         name: "OpenBSD",
         cue: "Not in current releases",
-        arches: [ "x86_64" ],
-        formats: [ { id: "executable", label: "Executable (tar.gz)" } ],
+        arches: ["x86_64"],
+        formats: [{ id: "executable", label: "Executable (tar.gz)" }],
         note: "Supported by Artemis, but no GitHub release asset yet.",
     },
     {
         id: "esxi",
         name: "ESXi",
         cue: "Not in current releases",
-        arches: [ "x86_64" ],
-        formats: [ { id: "executable", label: "Executable" } ],
+        arches: ["x86_64"],
+        formats: [{ id: "executable", label: "Executable" }],
         note: "Supported by Artemis, but no GitHub release asset yet.",
     },
     {
         id: "illumos",
         name: "Illumos",
         cue: "Not in current releases",
-        arches: [ "x86_64" ],
-        formats: [ { id: "executable", label: "Executable (tar.gz)" } ],
+        arches: ["x86_64"],
+        formats: [{ id: "executable", label: "Executable (tar.gz)" }],
         note: "Supported by Artemis, but no GitHub release asset yet.",
     },
 ];
@@ -119,7 +119,7 @@ export function visibleFormats(platform: PlatformDefinition, channel: Channel, a
  */
 export function isAvailable(platform: PlatformId, arch: Arch, format: Format, channel: Channel): boolean {
     // Nightly releases do not have packages
-    if (channel === "nightly" && [ "msi", "pkg", "deb", "rpm" ].includes(format)) {
+    if (channel === "nightly" && ["msi", "pkg", "deb", "rpm"].includes(format)) {
         return false;
     }
 
@@ -152,13 +152,14 @@ export function isAvailable(platform: PlatformId, arch: Arch, format: Format, ch
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
+ * @param [stableVersion=FALLBACK_STABLE_VERSION] Artemis version to download
  * @returns Artemis filename or `null`
  */
-export function assetFilename(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string | null {
+export function assetFilename(platform: PlatformId, arch: Arch, format: Format, channel: Channel, stableVersion = FALLBACK_STABLE_VERSION): string | null {
     if (!isAvailable(platform, arch, format, channel)) {
         return null;
     }
-    const version = channel === "stable" ? STABLE_VERSION : "nightly";
+    const version = channel === "stable" ? stableVersion : "nightly";
 
     if (platform === "windows") {
         const target = `${arch}-pc-windows-msvc`;
@@ -208,9 +209,10 @@ export function assetFilename(platform: PlatformId, arch: Arch, format: Format, 
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
+ * @param [stableVersion=FALLBACK_STABLE_VERSION] Artemis version to download
  * @returns The URL hosting the download or `null`
  */
-export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string | null {
+export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel, stableVersion = FALLBACK_STABLE_VERSION): string | null {
     const name = assetFilename(platform, arch, format, channel);
     if (!name) return null;
 
@@ -218,7 +220,7 @@ export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, ch
         return `${REPO}/releases/download/nightly/${name}`;
     }
 
-    return `${REPO}/releases/latest/download/${name}`;
+    return `${REPO}/releases/download/${stableVersion}/${name}`;
 }
 
 /**
@@ -227,10 +229,11 @@ export function downloadUrl(platform: PlatformId, arch: Arch, format: Format, ch
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
+ * @param [stableVersion=FALLBACK_STABLE_VERSION] Artemis version to download
  * @returns The URL hosting the hash or `null`
  */
-export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel): string | null {
-    const url = downloadUrl(platform, arch, format, channel);
+export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, channel: Channel, stableVersion = FALLBACK_STABLE_VERSION): string | null {
+    const url = downloadUrl(platform, arch, format, channel, stableVersion);
 
     return url ? `${url}.sha256` : null;
 }
@@ -241,15 +244,25 @@ export function checksumUrl(platform: PlatformId, arch: Arch, format: Format, ch
  * @param arch `Arch`
  * @param format `Format`
  * @param channel `Channel`
+ * @param [stableVersion=FALLBACK_STABLE_VERSION] Artemis version to download
  * @returns Object that contains download info or `null`
  */
-export function resolveDownload(platform: PlatformId, arch: Arch, format: Format, channel: Channel): { filename: string; url: string; checksum: string; } | null {
-    const filename = assetFilename(platform, arch, format, channel);
-    const url = downloadUrl(platform, arch, format, channel);
-    const checksum = checksumUrl(platform, arch, format, channel);
+export function resolveDownload(platform: PlatformId, arch: Arch, format: Format, channel: Channel, stableVersion = FALLBACK_STABLE_VERSION): { filename: string; url: string; checksum: string; } | null {
+    const filename = assetFilename(platform, arch, format, channel, stableVersion);
+    const url = downloadUrl(platform, arch, format, channel, stableVersion);
+    const checksum = checksumUrl(platform, arch, format, channel, stableVersion);
 
     if (!filename || !url || !checksum) return null;
     return { filename, url, checksum };
+}
+
+/**
+ * Return the Docusaurus page for a stable Artemis tag
+ * @param stableVersion Artemis stable tag
+ * @returns Release page URL
+ */
+export function stableReleasePage(stableVersion: string = FALLBACK_STABLE_VERSION): string {
+    return `${REPO}/releases/tag/${stableVersion}`;
 }
 
 /** Artemis release page */
