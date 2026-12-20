@@ -25,7 +25,12 @@ trap 'rm -rf "${workdir}"' EXIT
 
 remote="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
-if git ls-remote --exit-code --heads "${remote}" gh-pages >/dev/null 2>&1; then
+if ! remote_heads=$(git ls-remote --heads "${remote}" gh-pages); then
+  echo "Failed to look up the gh-pages branch" >&2
+  exit 1
+fi
+
+if [[ -n "${remote_heads}" ]]; then
   git clone --depth 1 --branch gh-pages "${remote}" "${workdir}"
 else
   git clone --depth 1 "${remote}" "${workdir}"
