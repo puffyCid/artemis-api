@@ -28,12 +28,13 @@ import {
   parseMru,
 } from "./artemis-api/mod";
 
-async function main() {
-  const path = "path to NTUSER.DAT";
-  const results = parseMru(path);
+function main() {
+  const results = parseMru();
 
-  console.log(results);
+  console.log(JSON.stringify(results));
 }
+
+main();
 ```
 
 ## Output Structure

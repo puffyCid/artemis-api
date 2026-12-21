@@ -45,6 +45,8 @@ function main() {
     console.log(`${entry.name} - Catalog Type: ${entry.catalog_type}`);
   }
 }
+
+main();
 ```
 
 ## Output Structures

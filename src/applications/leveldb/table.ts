@@ -1,6 +1,7 @@
-import { readFile } from "../../../mod";
+import { Accessor } from "../../../mod";
 import { LevelDbEntry, LogType, ValueType } from "../../../types/applications/level";
 import { ProtoTag } from "../../../types/encoding/protobuf";
+import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { decompress_snappy, decompress_zstd } from "../../compression/decompress";
 import { CompressionError } from "../../compression/errors";
 import { extractUtf16String, extractUtf8String } from "../../encoding/strings";
@@ -13,21 +14,27 @@ import { getValueType, parseValue, parseVarInt } from "./wal";
 
 /**
  * Function to parse ldb files
- * @param path Path to a ldb file
+ * @param file `FileEntry` object to path the ldb file
+ * @param accessor `Accessor` instance to use
+ * @param source `SourceHandle` object
  * @returns Array of `LevelDbEntry` or `ApplicationError`
  */
-export function parseLdb(path: string): LevelDbEntry[] | ApplicationError {
-    const data = readFile(path);
+export function readLdb(file: FileEntry, accessor: Accessor, source: SourceHandle): LevelDbEntry[] | ApplicationError {
+    const data = accessor.sourceReadFileHandle(source, file.handle);
     if (data instanceof FileError) {
-        return new ApplicationError(`LEVELDB`, `could not read ${path}: ${data}`);
+        return new ApplicationError(`LEVELDB`, `could not read '${file.meta.display_path}': ${data}`);
     }
 
-    const footer = parseFooter(data);
+    return parseLdb(data, file.meta.display_path);
+}
+
+function parseLdb(bytes: Uint8Array, evidence: string): LevelDbEntry[] | ApplicationError {
+    const footer = parseFooter(bytes);
     if (footer instanceof ApplicationError) {
         return footer;
     }
 
-    const index_data = parseIndex(data, footer.index.size, footer.index.offset);
+    const index_data = parseIndex(bytes, footer.index.size, footer.index.offset);
     if (index_data instanceof ApplicationError) {
         return index_data;
     }
@@ -65,7 +72,7 @@ export function parseLdb(path: string): LevelDbEntry[] | ApplicationError {
 
     let values: LevelDbEntry[] = [];
     for (const entry of block_keys) {
-        const result = parseBlock(data, entry.offset, entry.size, path);
+        const result = parseBlock(bytes, entry.offset, entry.size, evidence);
         if (result instanceof ApplicationError) {
             console.error(result);
             continue;
@@ -74,7 +81,6 @@ export function parseLdb(path: string): LevelDbEntry[] | ApplicationError {
     }
 
     return values;
-
 }
 
 interface Footer {
@@ -565,7 +571,7 @@ function parseBlockData(shared_key: string, data: Uint8Array): BlockValue | Appl
  * Or want to validate the leveldb parsing
  */
 export function testLevelLdb(): void {
-    const parse_block_test = readFile("../../test_data/leveldb/levelldb.raw");
+    const parse_block_test = new Accessor().readFile("../../test_data/leveldb/levelldb.raw");
     if (parse_block_test instanceof FileError) {
         throw parse_block_test;
     }
@@ -589,7 +595,7 @@ export function testLevelLdb(): void {
     console.info(`  Function parseBlock ✅`);
 
 
-    const parse_block_data_test = readFile("../../test_data/leveldb/blockdata.raw");
+    const parse_block_data_test = new Accessor().readFile("../../test_data/leveldb/blockdata.raw");
     if (parse_block_data_test instanceof FileError) {
         throw parse_block_data_test;
     }
@@ -681,7 +687,11 @@ export function testLevelLdb(): void {
     console.info(`  Function parseFooter ✅`);
 
     const parse_ldb_test = "../../test_data/leveldb/000005.ldb";
-    const parse_ldb_result = parseLdb(parse_ldb_test);
+    const bytes = new Accessor().readFile(parse_ldb_test);
+    if (bytes instanceof FileError) {
+        throw bytes;
+    }
+    const parse_ldb_result = parseLdb(bytes, parse_ldb_test);
     if (parse_ldb_result instanceof ApplicationError) {
         throw parse_ldb_result;
     }
@@ -699,5 +709,4 @@ export function testLevelLdb(): void {
     }
 
     console.info(`  Function parseLdb ✅`);
-
 }

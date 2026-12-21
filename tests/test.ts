@@ -4,26 +4,22 @@
 export { testLevelLdb } from "../src/applications/leveldb/table";
 export { testLevelWal } from "../src/applications/leveldb/wal";
 export { testRecentFiles } from "../src/applications/libreoffice";
-export { testReadTrace } from "../src/applications/anydesk/trace";
-export { testReadConfig } from "../src/applications/anydesk/conf";
+export { testAnyDesk } from "../src/applications/anydesk/rmm";
 export { testReadOdlFiles } from "../src/applications/onedrive/odl";
 export { testOneDrive } from "../src/applications/onedrive/onedrive";
 export { testExtractSyncEngine } from "../src/applications/onedrive/sqlite";
-export { testChromiumJsonFiles } from "../src/applications/chromium/json";
-export { testChromiumPreferences } from "../src/applications/chromium/preferences";
-export { testChromiumLocalStorage } from "../src/applications/chromium/level";
 export { testChromiumSessions } from "../src/applications/chromium/sessions";
-export { testChromiumSqlite } from "../src/applications/chromium/sqlite";
-export { testFirefoxJsonFiles } from "../src/applications/firefox/json";
+export { testFirefox } from "../src/applications/firefox/fox";
 export { testChromiumCache } from "../src/applications/chromium/cache";
-export { testRustDeskLogs } from "../src/applications/rustdesk/logs";
+export { testRustDesk } from "../src/applications/rustdesk/rmm";
+export { testChromium } from "../src/applications/chromium/cr";
 
 /**
  * Linux exported test functions
  */
 export { testGetGnomeExtensions } from "../src/linux/gnome/extensions";
 export { testGeditRecentFiles } from "../src/linux/gnome/gedit";
-export { testRpmInfo } from "../src/linux/rpm";
+export { testRpmInfo } from "../src/linux/sqlite/rpm";
 export { testFirmwareHistory } from "../src/linux/firmware";
 export { testGnomeAppUsage } from "../src/linux/gnome/usage";
 export { testParseGvfs } from "../src/linux/gnome/gvfs";
@@ -68,3 +64,9 @@ export { testShellLogHistory } from "../src/esxi/logs/shell";
 export { testGetVibs } from "../src/esxi/vib";
 export { testSyslogEsxi } from "../src/esxi/logs/syslog";
 export { testEsxiAccounts } from "../src/esxi/accounts";
+
+/**
+ * Filesystem exported test functions
+ */
+export { testDirectoryTree } from "../src/filesystem/tree";
+

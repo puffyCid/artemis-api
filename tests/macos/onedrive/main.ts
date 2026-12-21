@@ -1,15 +1,15 @@
-import { OneDrive, PlatformType } from "../../../mod";
+import { OneDrive } from "../../../mod";
 import { testOneDrive } from "../../test";
 
 function main() {
   console.log('Running macOS OneDrive tests....');
   console.log(' Starting live test....');
-  const client = new OneDrive(PlatformType.Darwin);
-  if (client.oneDriveProfiles().length === 0) {
+  const client = new OneDrive();
+  if (client.accounts().length === 0) {
     console.info('No OneDrive application!');
   }
-  const keys = client.oneDriveKeys();
-  if(client.oneDriveProfiles().length !== 0 && keys.length === 0) {
+  const keys = client.keys();
+  if (client.keys().length !== 0 && keys.length === 0) {
     throw console.error(`No keys found?`);
   }
   console.log(' Live test passed! 🥳\n');

@@ -33,7 +33,7 @@ Safari data.
 import { PlatformType, Safari } from "./artemis-api/mod";
 
 function main() {
-    const client = new Safari(PlatformType.Darwin);
+    const client = new Safari();
     console.log(JSON.stringify(client.history()));
 }
 

@@ -31,11 +31,11 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Fir
 ## Sample API Script
 
 ```typescript
-import { FireFox, PlatformType } from "./artemis-api/mod";
+import { FireFox } from "./artemis-api/mod";
 
 function main() {
   const enable_unfold = true;
-  const fox = new FireFox(PlatformType.Linux, enable_unfold);
+  const fox = new FireFox();
 
   const start = 0;
   const limit = 300;

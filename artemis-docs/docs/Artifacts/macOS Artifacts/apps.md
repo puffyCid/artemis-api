@@ -32,11 +32,11 @@ import {
   scanApps,
 } from "./artemis-api/mod";
 
-async function main() {
+function main() {
   // Gets simple application listing at known macOS paths.
   const results = listApps();
   // Scans the entire filesystem looking for installed apps
-  const data = await scanApps();
+  const data = scanApps();
 
   console.log(data);
 }

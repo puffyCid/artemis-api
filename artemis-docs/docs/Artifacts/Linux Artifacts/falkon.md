@@ -23,7 +23,7 @@ Falkon browser data.
 ```typescript
 import { Falkon, PlatformType } from "./artemis-api/mod";
 function main() {
-    const client = new Falkon(PlatformType.Linux, true);
+    const client = new Falkon();
     console.log(JSON.stringify(client.history()));
     console.log(JSON.stringify(client.cookie()));
     console.log(JSON.stringify(client.bookmark()));

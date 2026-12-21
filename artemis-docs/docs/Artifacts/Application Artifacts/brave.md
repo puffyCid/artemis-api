@@ -37,10 +37,9 @@ Since Brave is based on Chromium, many of the Brave artifacts will be identical 
 
 ```typescript
 import { Brave } from "./artemis-api/mod";
-import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new Brave(PlatformType.Darwin);
+    const client = new Brave();
     console.log(JSON.stringify(client.cookies()));
 }
 

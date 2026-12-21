@@ -36,8 +36,8 @@ collection_id = 1
 destination= "local"
 
 [[artifacts]]
-artifact_name = "fseventsd"
-[artifacts.fseventsd]
+artifact_name = "fsevents"
+[artifacts.fsevents]
 # Optional
 # alt_file = ""
 ```

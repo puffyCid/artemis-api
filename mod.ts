@@ -6,7 +6,7 @@ export { getJournal } from "./src/linux/journal";
 export { getLogon } from "./src/linux/logon";
 export { getSudoLogsLinux } from "./src/linux/sudo";
 export { getDebInfo } from "./src/linux/deb";
-export { getRpmInfo } from "./src/linux/rpm";
+export { getRpmInfo } from "./src/linux/sqlite/rpm";
 export { listSnaps } from "./src/linux/snap";
 export { getGnomeExtensions } from "./src/linux/gnome/extensions";
 export { geditRecentFiles } from "./src/linux/gnome/gedit";
@@ -18,7 +18,6 @@ export { firmwareHistory } from "./src/linux/firmware";
 export { kateRecentFiles } from "./src/linux/kde/kate";
 export { Falkon } from "./src/linux/kde/falkon/falkon";
 export { queryLogons } from "./src/linux/sqlite/wtmpdb";
-export { readRawFileExt4, readRawDirExt4, readRawInodeExt4 } from "./src/linux/ext4";
 export { getPacmanInfo } from "./src/linux/pacman";
 
 /**
@@ -94,7 +93,7 @@ export { FireFox } from "./src/applications/firefox/fox";
 export { Edge } from "./src/applications/edge";
 export { Chrome } from "./src/applications/chrome";
 export { Chromium } from "./src/applications/chromium/cr";
-export { fileHistory, getExtensions, vscodeRecentFiles } from "./src/applications/vscode";
+export { Vscode } from "./src/applications/vscode";
 export { recentFiles } from "./src/applications/libreoffice";
 export { querySqlite } from "./src/applications/sqlite";
 export { NextcloudClient } from "./src/applications/nextcloud/cloud";
@@ -114,7 +113,6 @@ export { RustDesk } from "./src/applications/rustdesk/rmm";
 export { getAmcache } from "./src/windows/amcache";
 export { getBits } from "./src/windows/bits";
 export { getEventlogs } from "./src/windows/eventlogs";
-export { readAdsData, readRawFile } from "./src/windows/ntfs";
 export { getPe } from "./src/windows/pe";
 export { getPrefetch } from "./src/windows/prefetch";
 export { getRegistry } from "./src/windows/registry";
@@ -168,6 +166,7 @@ export { bitsEvents } from "./src/windows/eventlogs/bits";
 export { veloCommands } from "./src/windows/eventlogs/velociraptor";
 export { crashEvents } from "./src/windows/eventlogs/crash";
 export { extractAppCrash } from "./src/windows/appcrash";
+export { windowsUpdatesSqlite } from "./src/windows/sqlite/updates";
 
 /**
  * FreeBSD
@@ -204,3 +203,4 @@ export { extractBackup } from "./src/ios/itunes/backup";
  */
 export { readDir } from "./src/filesystem/directory";
 export { glob, hash, readTextFile, stat, readFile, readLines } from "./src/filesystem/files";
+export { Accessor } from "./src/filesystem/accessor";

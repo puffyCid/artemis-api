@@ -1,10 +1,10 @@
-import { Brave, Format, Output, OutputType, PlatformType } from "../../../mod";
+import { Brave, Format, Output, OutputType } from "../../../mod";
 import { testChromiumCache } from "../../test";
 
 function main() {
     console.log('Running Brave tests....');
     console.log(' Starting live test....');
-    const client = new Brave(PlatformType.Darwin);
+    const client = new Brave();
     const out: Output = {
         name: "brave_test",
         directory: "./tmp",

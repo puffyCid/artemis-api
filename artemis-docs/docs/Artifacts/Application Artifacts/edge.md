@@ -41,7 +41,7 @@ import { Edge } from "./artemis-api/mod";
 import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new Edge(PlatformType.Darwin);
+    const client = new Edge();
     console.log(JSON.stringify(client.cookies()));
 }
 

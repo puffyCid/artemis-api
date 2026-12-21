@@ -1,51 +1,50 @@
+import { testExpectEq } from "../../../tests/error";
 import { BrowserType, ChromiumProfiles, ChromiumSession, SessionCommand, SessionTabCommand, SessionType } from "../../../types/applications/chromium";
+import { FileEntry, SourceHandle } from "../../../types/filesystem/accessor";
 import { extractUtf16String, extractUtf8String } from "../../encoding/strings";
+import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { glob, readFile } from "../../filesystem/files";
+import { isFileEntry } from "../../filesystem/tree";
 import { NomError } from "../../nom/error";
 import { Endian, nomUnsignedEightBytes, nomUnsignedFourBytes, nomUnsignedOneBytes, nomUnsignedTwoBytes } from "../../nom/helpers";
 import { take } from "../../nom/parsers";
-import { PlatformType } from "../../system/systeminfo";
 import { webkitToIso } from "../../time/conversion";
-import { WindowsError } from "../../windows/errors";
-import { readRawFile } from "../../windows/ntfs";
 import { ApplicationError } from "../errors";
 
 /**
  * Get Chromium sessions for all users
- * @param paths Array of `ChromiumProfiles`
- * @param platform OS `PlatformType`
+ * @param profiles Array of `ChromiumProfiles`
+ * @param accessor `Accessor` object to use
+ * @param source `SourceHandle` object to use
  * @returns Array of `ChromiumSession`
  */
-export function chromiumSessions(paths: ChromiumProfiles[], platform: PlatformType): ChromiumSession[] {
+export function chromiumSessions(profiles: ChromiumProfiles[], accessor: Accessor, source: SourceHandle): ChromiumSession[] {
     let values: ChromiumSession[] = [];
-    for (const path of paths) {
-        let full_path = `${path.full_path}/*/Sessions/*`;
-        if (platform === PlatformType.Windows) {
-            full_path = `${path.full_path}\\*\\Sessions\\*`;
-        }
-
-        const sessions = glob(full_path);
-        if (sessions instanceof FileError) {
+    for (const profile of profiles) {
+        const matches = profile.tree.glob("*/Sessions/*");
+        if (matches instanceof FileError) {
             continue;
         }
-        for (const entry of sessions) {
-            if (!entry.is_file) {
+
+        for (const entry of matches) {
+            if (!isFileEntry(entry)) {
                 continue;
             }
 
             let session_type = SessionType.Session;
-            if (entry.full_path.includes("Tabs_")) {
+            if (entry.meta.filename.startsWith("Tabs_")) {
                 session_type = SessionType.Tab;
             }
-            const status = parseSession(entry.full_path, session_type, path, platform);
+
+            const status = readSession(entry, session_type, profile, accessor, source);
             if (status instanceof ApplicationError) {
-                console.warn(`Failed to parse session for ${entry.full_path}: ${status}`);
+                console.warn(`Failed to parse session for '${entry.meta.display_path}': ${status}`);
                 continue;
             }
             values = values.concat(status);
         }
     }
+
     return values;
 }
 
@@ -56,24 +55,16 @@ export function chromiumSessions(paths: ChromiumProfiles[], platform: PlatformTy
  * @param profile `ChromiumProfiles` object
  * @returns Array of `ChromiumSession` or `ApplicationError`
  */
-function parseSession(path: string, session_type: SessionType, profile: ChromiumProfiles, platform: PlatformType): ChromiumSession[] | ApplicationError {
-    let bytes;
-
-    // On Windows if the browser is opened the Session files may be locked
-    // We will use raw disk access to open them
-    if (platform === PlatformType.Windows) {
-        bytes = readRawFile(path);
-        if (bytes instanceof WindowsError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to read session file via raw disk ${path}: ${bytes}`);
-        }
-    } else {
-        bytes = readFile(path);
-        if (bytes instanceof FileError) {
-            return new ApplicationError(`CHROMIUM`, `Failed to read session file ${path}: ${bytes}`);
-
-        }
+function readSession(entry: FileEntry, session_type: SessionType, profile: ChromiumProfiles, accessor: Accessor, source: SourceHandle): ChromiumSession[] | ApplicationError {
+    const bytes = accessor.sourceReadFileHandle(source, entry.handle);
+    if (bytes instanceof FileError) {
+        return new ApplicationError(`CHROMIUM`, `Failed to read session file '${entry.meta.display_path}': ${bytes}`);
     }
 
+    return parseSession(bytes, session_type, profile.version, profile.browser, entry.meta.display_path);
+}
+
+function parseSession(bytes: Uint8Array, session_type: SessionType, version: string, browser: BrowserType, evidence: string): ChromiumSession[] | ApplicationError {
     const header = getHeader(bytes);
     if (header instanceof ApplicationError) {
         return header;
@@ -111,26 +102,26 @@ function parseSession(path: string, session_type: SessionType, profile: Chromium
 
     for (const session_id in session_command_values) {
         const ses: ChromiumSession = {
-            version: profile.version,
+            version,
             message: "",
-            datetime: session_command_values[session_id]?.last_active ?? "1970-01-01T00:00:00.000Z",
-            browser: profile.browser,
+            datetime: session_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
+            browser,
             timestamp_desc: "Last Active",
             artifact: "Browser Session",
-            data_type: `applications:${profile.browser.toLowerCase()}:session:entry`,
+            data_type: `applications:${browser.toLowerCase()}:session:entry`,
             session_id,
-            last_active: session_command_values[session_id]?.last_active ?? "1970-01-01T00:00:00.000Z",
+            last_active: session_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
             url: "",
             title: "",
             session_type: SessionType.Session,
-            evidence: path,
+            evidence,
         };
-        for (const entry of session_command_values[session_id]?.commands ?? []) {
-            if (entry[SessionCommand.UpdateTabNavigation] === undefined) {
+        for (const entry of session_command_values[ session_id ]?.commands ?? []) {
+            if (entry[ SessionCommand.UpdateTabNavigation ] === undefined) {
                 continue;
             }
-            ses.url = (entry[SessionCommand.UpdateTabNavigation] as Record<string, string>)["url"] ?? ":";
-            ses.title = (entry[SessionCommand.UpdateTabNavigation] as Record<string, string>)["title"] ?? "";
+            ses.url = (entry[ SessionCommand.UpdateTabNavigation ] as Record<string, string>)[ "url" ] ?? ":";
+            ses.title = (entry[ SessionCommand.UpdateTabNavigation ] as Record<string, string>)[ "title" ] ?? "";
             ses.message = `Session: ${ses.url} | Page Title: ${ses.title}`;
             values.push(Object.assign({}, ses));
         }
@@ -138,26 +129,26 @@ function parseSession(path: string, session_type: SessionType, profile: Chromium
 
     for (const session_id in tab_command_values) {
         const ses: ChromiumSession = {
-            version: profile.version,
+            version,
             message: "",
-            datetime: tab_command_values[session_id]?.last_active ?? "1970-01-01T00:00:00.000Z",
-            browser: profile.browser,
+            datetime: tab_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
+            browser,
             timestamp_desc: "Last Active",
             artifact: "Browser Session",
-            data_type: `applications:${profile.browser.toLowerCase()}:tab:entry`,
+            data_type: `applications:${browser.toLowerCase()}:tab:entry`,
             session_id,
-            last_active: tab_command_values[session_id]?.last_active ?? "1970-01-01T00:00:00.000Z",
+            last_active: tab_command_values[ session_id ]?.last_active ?? "1970-01-01T00:00:00.000Z",
             url: "",
             title: "",
             session_type: SessionType.Tab,
-            evidence: path,
+            evidence,
         };
-        for (const entry of tab_command_values[session_id]?.commands ?? []) {
-            if (entry[SessionTabCommand.UpdateTabNavigation] === undefined) {
+        for (const entry of tab_command_values[ session_id ]?.commands ?? []) {
+            if (entry[ SessionTabCommand.UpdateTabNavigation ] === undefined) {
                 continue;
             }
-            ses.url = (entry[SessionTabCommand.UpdateTabNavigation] as Record<string, string>)["url"] ?? ":";
-            ses.title = (entry[SessionTabCommand.UpdateTabNavigation] as Record<string, string>)["title"] ?? "";
+            ses.url = (entry[ SessionTabCommand.UpdateTabNavigation ] as Record<string, string>)[ "url" ] ?? ":";
+            ses.title = (entry[ SessionTabCommand.UpdateTabNavigation ] as Record<string, string>)[ "title" ] ?? "";
             ses.message = `Tab: ${ses.url} | Page Title: ${ses.title}`;
             values.push(Object.assign({}, ses));
         }
@@ -297,16 +288,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.WindowType: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -315,16 +306,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.WindowAppName: {
             const window = parseWindowAppName(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -333,16 +324,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.WindowUserTitle: {
             const window = parseWindowAppName(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -351,16 +342,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.WindowWorkspace2: {
             const window = parseWindowAppName(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -369,16 +360,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.WindowVisibleOnAllWorkspaces: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -387,16 +378,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.PinnedState: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -405,16 +396,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.TabIndexInWindow: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -422,18 +413,18 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         }
         case SessionCommand.TabGroup: {
             const window = parseTabGroup(bytes);
-            if (!(window instanceof ApplicationError) && window.length !== 0 && window[0] !== undefined) {
-                if (command_values[window[0].session_id] === undefined) {
-                    command_values[window[0].session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+            if (!(window instanceof ApplicationError) && window.length !== 0 && window[ 0 ] !== undefined) {
+                if (command_values[ window[ 0 ].session_id ] === undefined) {
+                    command_values[ window[ 0 ].session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
 
                 } else {
-                    command_values[window[0].session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window[ 0 ].session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -442,16 +433,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.TabWindow: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -460,16 +451,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.SessionStorageAssociated: {
             const window = parseSessionStorageAssociated(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -478,16 +469,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.SelectedTabInIndex: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -496,18 +487,18 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.LastActiveTime: {
             const window = parseLastActive(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: window.last_active
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
-                    const last = command_values[window.session_id];
+                    const last = command_values[ window.session_id ];
                     if (last !== undefined) {
                         last.last_active = window.last_active;
                     }
@@ -518,16 +509,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.SelectedNavigationIndex: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -536,16 +527,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.UpdateTabNavigation: {
             const window = parseUpdateTabNavigation(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -554,16 +545,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.ActiveWindow: {
             const window = parseSessionId(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window] === undefined) {
-                    command_values[window] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window ] === undefined) {
+                    command_values[ window ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window]?.commands.push({
-                        [command]: window,
+                    command_values[ window ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -572,16 +563,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.WindowBounds3: {
             const window = parseWindowsBounds(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -593,16 +584,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         } case SessionCommand.AddWindowExtraData: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -611,16 +602,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.TabUserAgentOverride2: {
             const window = parseWindowAppName(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -629,16 +620,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.TabClosed: {
             const window = parseLastActive(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -647,16 +638,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.EdgeCommand: {
             const window = parseLastActive(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -665,16 +656,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.EdgeCommand2: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -683,16 +674,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.EdgeCommand3: {
             const window = parseWindowAppName(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -701,16 +692,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.EdgeCommand4: {
             const window = parseWindowAppName(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -720,16 +711,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.TabNavigationPathPruned: {
             const window = parseWindowType(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -738,16 +729,16 @@ function parseSessionCommand(command: SessionCommand, bytes: Uint8Array, command
         case SessionCommand.ExtensionAppID: {
             const window = parseSessionStorageAssociated(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -770,18 +761,18 @@ function parseTabCommand(command: SessionTabCommand, bytes: Uint8Array, command_
         case SessionTabCommand.SelectedNavigtionInTab: {
             const window = parseLastActive(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: window.last_active
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
-                    const last = command_values[window.session_id];
+                    const last = command_values[ window.session_id ];
                     if (last !== undefined) {
                         last.last_active = window.last_active;
                     }
@@ -792,16 +783,16 @@ function parseTabCommand(command: SessionTabCommand, bytes: Uint8Array, command_
         case SessionTabCommand.UpdateTabNavigation: {
             const window = parseUpdateTabNavigation(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -814,16 +805,16 @@ function parseTabCommand(command: SessionTabCommand, bytes: Uint8Array, command_
         case SessionTabCommand.Window: {
             const window = parseWindow(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -836,16 +827,16 @@ function parseTabCommand(command: SessionTabCommand, bytes: Uint8Array, command_
         case SessionTabCommand.ExtensionAppID: {
             const window = parseSessionStorageAssociated(bytes);
             if (!(window instanceof ApplicationError)) {
-                if (command_values[window.session_id] === undefined) {
-                    command_values[window.session_id] = {
-                        commands: [({
-                            [command]: window,
-                        })],
+                if (command_values[ window.session_id ] === undefined) {
+                    command_values[ window.session_id ] = {
+                        commands: [ ({
+                            [ command ]: window,
+                        }) ],
                         last_active: ""
                     };
                 } else {
-                    command_values[window.session_id]?.commands.push({
-                        [command]: window,
+                    command_values[ window.session_id ]?.commands.push({
+                        [ command ]: window,
                     });
                 }
             }
@@ -1142,7 +1133,7 @@ function parseUpdateTabNavigation(bytes: Uint8Array): TabInfo | ApplicationError
     let remaining = title_size.remaining;
     if (title_size.value !== 0) {
         // Title data is UTF16 o.O and does NOT include end of string character
-        const title_data = take(title_size.remaining, (title_size.value + adjust));
+        const title_data = take(title_size.remaining, (title_size.value * adjust_size) + adjust);
         if (title_data instanceof NomError) {
             return new ApplicationError(`CHROMIUM`, `Failed to get update tab navigation url title: ${title_data}`);
         }
@@ -1228,167 +1219,160 @@ function parseWindow(bytes: Uint8Array): Window | ApplicationError {
  * Or want to validate the Chromium Sessions parsing
  */
 export function testChromiumSessions(): void {
-    const path: ChromiumProfiles = {
-        full_path: "../../test_data/edge",
-        version: "141",
-        browser: BrowserType.EDGE
-    };
-
-    const sess = chromiumSessions([path], PlatformType.Darwin);
-    if (sess.length !== 115) {
-        throw `Got length ${sess.length} expected 115.......chromiumSessions ❌`;
-    }
-
-    if (!sess[67]?.evidence.includes("Session_13406596695873160")) {
-        throw `Got evidence "${sess[67]?.evidence}" expected "Session_13406596695873160".......chromiumSessions ❌`;
-    }
-
-    if (sess[12]?.message !== "Session: https://www.washingtonpost.com/politics/2025/11/02/nuclear-testing-trump-energy-secretary/ | Page Title: Trump energy secretary says no nuclear b") {
-        throw `Got message "${sess[12]?.message}" expected "Session: https://www.washingtonpost.com/politics/2025/11/02/nuclear-testing-trump-energy-secretary/ | Page Title: Trump energy secretary says no nuclear b".......chromiumSessions ❌`;
-    }
-
-    if (sess[0]?.message != "Session: edge://newtab/ | Page Title: New T") {
-        throw `Got message ${sess[0]?.message} expected "Session: edge://newtab/ | Page Title: New T".......chromiumSessions ❌`;
-    }
-
-    console.info(`  Function chromiumSessions ✅`);
-
     const sess_file = "../../test_data/edge/v141/Sessions/Session_13406596486318013";
-    const results = parseSession(sess_file, SessionType.Session, path, PlatformType.Darwin);
+    let bytes = new Accessor().readFile(sess_file);
+    if (bytes instanceof FileError) {
+        throw bytes.message;
+    }
+    const results = parseSession(bytes, SessionType.Session, "test", BrowserType.EDGE, sess_file);
     if (results instanceof ApplicationError) {
         throw results.message;
     }
 
-    if (results.length !== 58) {
-        throw `Got length ${results.length} expected 58.......parseSession ❌`;
-    }
-
-    if (results[7]?.message != "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines") {
-        throw `Got message ${results[7]?.message} expected "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines".......parseSession ❌`;
-    }
-
+    testExpectEq(results.length, 58, "parseSession count");
+    testExpectEq(results[ 7 ]?.message, "Session: https://www.washingtonpost.com/ | Page Title: The Washington Post - Breaking news and latest headlines, U.S. news, world news, and video - The Washington Post", "parseSession message");
     console.info(`  Function parseSession ✅`);
 
-    const header = getHeader(new Uint8Array([0, 0, 0, 0, 1, 0, 0, 0]));
+    const header = getHeader(new Uint8Array([ 0, 0, 0, 0, 1, 0, 0, 0 ]));
     if (header instanceof ApplicationError) {
         throw header.message;
     }
 
-    if (header.version !== 1) {
-        throw `Got length ${header.version} expected 1.......getHeader ❌`;
-    }
-
+    testExpectEq(header.version, 1, "getHeader version");
     console.info(`  Function getHeader ✅`);
 
-    const test = [0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 131, 132, 44, 50, 255];
-    for (const entry of test) {
-        const value = getSessionCommand(entry);
-        if (value === SessionCommand.Unknown) {
-            throw `Got Session command Unknown for ${entry}.......getSessionCommand ❌`
-        }
+    const session_commands: [ number, SessionCommand ][] = [
+        [ 0, SessionCommand.TabWindow ],
+        [ 1, SessionCommand.WindowBounds ],
+        [ 2, SessionCommand.TabIndexInWindow ],
+        [ 3, SessionCommand.Unknown ],
+        [ 5, SessionCommand.TabNavigationPathPrunedFromBack ],
+        [ 6, SessionCommand.UpdateTabNavigation ],
+        [ 7, SessionCommand.SelectedNavigationIndex ],
+        [ 8, SessionCommand.SelectedTabInIndex ],
+        [ 9, SessionCommand.WindowType ],
+        [ 10, SessionCommand.WindowBounds2 ],
+        [ 11, SessionCommand.TabNavigationPathPrunedFromFront ],
+        [ 12, SessionCommand.PinnedState ],
+        [ 13, SessionCommand.ExtensionAppID ],
+        [ 14, SessionCommand.WindowBounds3 ],
+        [ 15, SessionCommand.WindowAppName ],
+        [ 16, SessionCommand.TabClosed ],
+        [ 17, SessionCommand.WindowClosed ],
+        [ 18, SessionCommand.TabUserAgentOverride ],
+        [ 19, SessionCommand.SessionStorageAssociated ],
+        [ 20, SessionCommand.ActiveWindow ],
+        [ 21, SessionCommand.LastActiveTime ],
+        [ 22, SessionCommand.WindowWorkspace ],
+        [ 23, SessionCommand.WindowWorkspace2 ],
+        [ 24, SessionCommand.TabNavigationPathPruned ],
+        [ 25, SessionCommand.TabGroup ],
+        [ 26, SessionCommand.TabGroupMetadata ],
+        [ 27, SessionCommand.TabGroupMetadata2 ],
+        [ 28, SessionCommand.TabGuid ],
+        [ 29, SessionCommand.TabUserAgentOverride2 ],
+        [ 30, SessionCommand.TabData ],
+        [ 31, SessionCommand.WindowUserTitle ],
+        [ 32, SessionCommand.WindowVisibleOnAllWorkspaces ],
+        [ 33, SessionCommand.AddTabExtraData ],
+        [ 34, SessionCommand.AddWindowExtraData ],
+        [ 35, SessionCommand.PlatformSessionId ],
+        [ 36, SessionCommand.SplitTab ],
+        [ 37, SessionCommand.SplitTabData ],
+        [ 44, SessionCommand.EdgeCommand3 ],
+        [ 50, SessionCommand.EdgeCommand4 ],
+        [ 131, SessionCommand.EdgeCommand ],
+        [ 132, SessionCommand.EdgeCommand2 ],
+        [ 255, SessionCommand.CommandStorageBackend ],
+    ];
+    for (const [ id, command ] of session_commands) {
+        testExpectEq(getSessionCommand(id), command, `getSessionCommand ${id}`);
     }
-
     console.info(`  Function getSessionCommand ✅`);
 
-    for (const entry of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]) {
-        const value = getTabCommand(entry);
-        if (value === SessionTabCommand.Unknown) {
-            throw `Got Tab command Unknown for ${entry}.......getTabCommand ❌`
-        }
+    const tab_commands: [ number, SessionTabCommand ][] = [
+        [ 0, SessionTabCommand.Unknown ],
+        [ 1, SessionTabCommand.UpdateTabNavigation ],
+        [ 2, SessionTabCommand.RestoredEntry ],
+        [ 3, SessionTabCommand.WindowDeprecated ],
+        [ 4, SessionTabCommand.SelectedNavigtionInTab ],
+        [ 5, SessionTabCommand.PinnedState ],
+        [ 6, SessionTabCommand.ExtensionAppID ],
+        [ 7, SessionTabCommand.WindowAppName ],
+        [ 8, SessionTabCommand.TabUserAgentOverride ],
+        [ 9, SessionTabCommand.Window ],
+        [ 10, SessionTabCommand.TabGroupData ],
+        [ 11, SessionTabCommand.TabUserAgentOverride2 ],
+        [ 12, SessionTabCommand.WindowUserTitle ],
+        [ 13, SessionTabCommand.CreateGroup ],
+        [ 14, SessionTabCommand.AddTabExtraData ],
+        [ 255, SessionTabCommand.CommandStorageBackend ],
+    ];
+    for (const [ id, command ] of tab_commands) {
+        testExpectEq(getTabCommand(id), command, `getTabCommand ${id}`);
     }
-
     console.info(`  Function getTabCommand ✅`);
 
     const comm: Record<string, CommandValues> = {};
-    parseSessionCommand(SessionCommand.TabWindow, new Uint8Array([1, 0, 0, 0, 2, 0, 0, 0]), comm);
-    if (!JSON.stringify(comm).includes("TabWindow")) {
-        throw `Got Session command ${JSON.stringify(comm)} wanted "TabWindow".......parseSessionCommand ❌`
-    }
-
+    parseSessionCommand(SessionCommand.TabWindow, new Uint8Array([ 1, 0, 0, 0, 2, 0, 0, 0 ]), comm);
+    testExpectEq(JSON.stringify(comm).includes("TabWindow"), true, "parseSessionCommand");
     console.info(`  Function parseSessionCommand ✅`);
 
     const tab: Record<string, CommandValues> = {};
-    parseTabCommand(SessionTabCommand.SelectedNavigtionInTab, new Uint8Array([1, 0, 0, 0, 2, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0]), tab);
-    if (!JSON.stringify(tab).includes("SelectedNavigationInTab")) {
-        throw `Got Session command ${JSON.stringify(tab)} wanted "SelectedNavigationInTab".......parseTabCommand ❌`
-    }
-
+    parseTabCommand(SessionTabCommand.SelectedNavigtionInTab, new Uint8Array([ 1, 0, 0, 0, 2, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0 ]), tab);
+    testExpectEq(JSON.stringify(tab).includes("SelectedNavigationInTab"), true, "parseTabCommand");
     console.info(`  Function parseTabCommand ✅`);
 
-    let info = parseWindowType(new Uint8Array([1, 0, 0, 0, 2, 0, 0, 0]));
+    let info = parseWindowType(new Uint8Array([ 1, 0, 0, 0, 2, 0, 0, 0 ]));
     if (info instanceof ApplicationError) {
         throw info.message;
     }
-
-    if (info.index !== 2) {
-        throw `Got index ${info.index} expected 2.......parseWindowType ❌`;
-    }
-
+    testExpectEq(info.index, 2, "parseWindowType index");
     console.info(`  Function parseWindowType ✅`);
 
-    info = parseWindowAppName(new Uint8Array([8, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]));
+    info = parseWindowAppName(new Uint8Array([ 8, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 ]));
     if (info instanceof ApplicationError) {
         throw info.message;
     }
-
-    if (info.index !== 2) {
-        throw `Got index ${info.index} expected 2.......parseWindowAppName ❌`;
-    }
-
+    testExpectEq(info.index, 2, "parseWindowAppName index");
     console.info(`  Function parseWindowAppName ✅`);
 
-    const tab_group = parseTabGroup(new Uint8Array([8, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0]));
+    const tab_group = parseTabGroup(new Uint8Array([ 8, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0 ]));
     if (tab_group instanceof ApplicationError) {
         throw tab_group.message;
     }
-
-    if (tab_group.length !== 4) {
-        throw `Got index ${tab_group.length} expected 4.......parseTabGroup ❌`;
-    }
-
+    testExpectEq(tab_group.length, 4, "parseTabGroup length");
     console.info(`  Function parseTabGroup ✅`);
 
-    const url_bytes = parseSessionStorageAssociated(new Uint8Array([44, 0, 0, 0, 208, 120, 213, 109, 36, 0, 0, 0, 97, 102, 100, 99, 50, 50, 54, 100, 95, 99, 55, 57, 51, 95, 52, 97, 51, 52, 95, 97, 49, 51, 50, 95, 50, 100, 102, 100, 99, 99, 50, 53, 56, 97, 57, 50]));
+    const url_bytes = parseSessionStorageAssociated(new Uint8Array([ 44, 0, 0, 0, 208, 120, 213, 109, 36, 0, 0, 0, 97, 102, 100, 99, 50, 50, 54, 100, 95, 99, 55, 57, 51, 95, 52, 97, 51, 52, 95, 97, 49, 51, 50, 95, 50, 100, 102, 100, 99, 99, 50, 53, 56, 97, 57, 50 ]));
     if (url_bytes instanceof ApplicationError) {
         throw url_bytes.message;
     }
-
-    if (url_bytes.value !== "afdc226d_c793_4a34_a132_2dfdcc258a92") {
-        throw `Got value ${url_bytes.value} expected "afdc226d_c793_4a34_a132_2dfdcc258a92".......parseSessionStorageAssociated ❌`;
-    }
+    testExpectEq(url_bytes.value, "afdc226d_c793_4a34_a132_2dfdcc258a92", "parseSessionStorageAssociated");
     console.info(`  Function parseSessionStorageAssociated ✅`);
 
-    const last_active = parseLastActive(new Uint8Array([81, 121, 213, 109, 0, 0, 0, 0, 59, 250, 123, 137, 58, 161, 47, 0]));
+    const last_active = parseLastActive(new Uint8Array([ 81, 121, 213, 109, 0, 0, 0, 0, 59, 250, 123, 137, 58, 161, 47, 0 ]));
     if (last_active instanceof ApplicationError) {
         throw last_active.message;
     }
-
-    if (last_active.last_active !== "2025-11-02T22:38:12.179Z") {
-        throw `Got time ${last_active.last_active} expected "2025-11-02T22:38:12.179Z".......parseLastActive ❌`;
-    }
+    testExpectEq(last_active.last_active, "2025-11-02T22:38:12.179Z", "parseLastActive");
     console.info(`  Function parseLastActive ✅`);
 
-    const session_id = parseSessionId(new Uint8Array([1, 0, 0, 0]));
+    const session_id = parseSessionId(new Uint8Array([ 1, 0, 0, 0 ]));
     if (session_id instanceof ApplicationError) {
         throw session_id.message;
     }
-
-    if (session_id !== 1) {
-        throw `Got ID ${session_id} expected "1".......parseSessionId ❌`;
-    }
+    testExpectEq(session_id, 1, "parseSessionId");
     console.info(`  Function parseSessionId ✅`);
 
-    const navigate = parseWindowsBounds(new Uint8Array([11, 121, 213, 109, 22, 0, 0, 0, 22, 0, 0, 0, 0, 15, 0, 0, 56, 4, 0, 0, 1, 0, 0, 0]));
+    const navigate = parseWindowsBounds(new Uint8Array([ 11, 121, 213, 109, 22, 0, 0, 0, 22, 0, 0, 0, 0, 15, 0, 0, 56, 4, 0, 0, 1, 0, 0, 0 ]));
     if (navigate instanceof ApplicationError) {
         throw navigate.message;
     }
-
-    if (navigate.session_id !== 1842706699) {
-        throw `Got ID ${navigate.session_id} expected "1842706699".......parseWindowsBounds ❌`;
-    }
+    testExpectEq(navigate.session_id, 1842706699, "parseWindowsBounds");
     console.info(`  Function parseWindowsBounds ✅`);
 
-    const bytes = readFile("../../test_data/edge/v141/raw/tab_url.raw");
+    bytes = new Accessor().readFile("../../test_data/edge/v141/raw/tab_url.raw");
     if (bytes instanceof FileError) {
         throw bytes.message;
     }
@@ -1397,19 +1381,14 @@ export function testChromiumSessions(): void {
     if (tab_url instanceof ApplicationError) {
         throw tab_url.message;
     }
-
-    if (tab_url.url != "edge://newtab/") {
-        throw `Got URL ${tab_url.url} expected "edge://newtab/".......parseUpdateTabNavigation ❌`;
-    }
+    testExpectEq(tab_url.url, "edge://newtab/", "parseUpdateTabNavigation");
     console.info(`  Function parseUpdateTabNavigation ✅`);
 
-    const win = parseWindow(new Uint8Array([11, 121, 213, 109, 22, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    const win = parseWindow(new Uint8Array([ 11, 121, 213, 109, 22, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]));
     if (win instanceof ApplicationError) {
         throw win.message;
     }
-
-    if (win.session_id !== 1842706699) {
-        throw `Got ID ${win.session_id} expected "1842706699".......parseWindow ❌`;
-    }
+    testExpectEq(win.session_id, 1842706699, "parseWindow");
     console.info(`  Function parseWindow ✅`);
 }
+

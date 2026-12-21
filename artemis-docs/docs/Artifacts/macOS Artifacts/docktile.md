@@ -24,8 +24,8 @@ Tile data.
 ```typescript
 import { dockTiles } from "./artemis-api/mod";
 
-async function main() {
-  const results = await dockTiles();
+function main() {
+  const results = dockTiles();
   console.log(JSON.stringify(results));
 }
 ```

@@ -28,11 +28,13 @@ import {
   systemExtensions,
 } from "./artemis-api/mod";
 
-async function main() {
+function main() {
   const results = systemExtensions();
 
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

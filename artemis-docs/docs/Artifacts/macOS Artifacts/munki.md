@@ -37,6 +37,8 @@ function main() {
   const results = munkiApplicationUsage();
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

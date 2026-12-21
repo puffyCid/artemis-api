@@ -1,3 +1,5 @@
+import { Sqlite } from "../../../src/applications/sqlite";
+import { DirectoryTree } from "../../../src/filesystem/tree";
 import { Url } from "../../http/unfold";
 
 export interface EpiphanyHistory {
@@ -65,8 +67,14 @@ export enum VisitType {
 }
 
 export interface EpiphanyProfiles {
-    full_path: string;
-    version: number;
+    /**
+     * `DirectoryTree` to the base of the Epiphany directory
+     */
+    tree: DirectoryTree;
+    /**
+     * Hashmap of opened Sqlite database files
+     */
+    database: Map<string, Sqlite | null>;
 }
 
 export interface EpiphanyPrint {
@@ -84,7 +92,7 @@ export interface EpiphanyPrint {
     datetime: "1970-01-01T00:00:00.000Z",
     timestamp_desc: "N/A";
     artifact: "GNOME Epiphany Last Print";
-    data_type: "linux:browser:epiphany:cookie:entry",
+    data_type: "linux:browser:epiphany:last_print:entry",
 }
 
 export interface EpiphanySessions {
@@ -101,11 +109,13 @@ export interface EpiphanySessions {
 }
 
 export interface RawEpiphanySessions {
-    session: {
-        window: {
-            embed: RawEpiphanySessionsEmbed | RawEpiphanySessionsEmbed[];
-        };
+    session?: {
+        window?: RawEpiphanySessionsWindow | RawEpiphanySessionsWindow[];
     };
+}
+
+interface RawEpiphanySessionsWindow {
+    embed?: RawEpiphanySessionsEmbed | RawEpiphanySessionsEmbed[];
 }
 
 interface RawEpiphanySessionsEmbed {

@@ -1,35 +1,33 @@
 import { RawLibreOfficeRecent, RecentFilesLibreOffice } from "../../types/applications/libreoffice";
+import { AccessorProtocol, EntryKind, FileHandle } from "../../types/filesystem/accessor";
 import { EncodingError } from "../encoding/errors";
 import { readXml } from "../encoding/xml";
-import { getEnvValue } from "../environment/env";
+import { getSystemDrive } from "../environment/env";
+import { Accessor } from "../filesystem/accessor";
 import { FileError } from "../filesystem/errors";
-import { glob } from "../filesystem/files";
-import { PlatformType } from "../system/systeminfo";
+import { detectPlatform, PlatformType } from "../system/systeminfo";
 import { ApplicationError } from "./errors";
 
 /**
  * Return a list of files opened by LibreOffice for all users
- * @param platform OS Platform type to lookup
+ * @param [protocol=AccessorProtocol.Host] `AccessorProtocol` The default is `AccesssorProtocol.Host`.
  * @param alt_path Optional alternative path to registrymodifications.xcu
  * @returns Array of `History` entries or `ApplicationError`
  */
 export function recentFiles(
-  platform: PlatformType,
+  protocol = AccessorProtocol.Host,
   alt_path?: string,
 ): RecentFilesLibreOffice[] | ApplicationError {
   // Get all user paths
   let path = "";
-  switch (platform) {
+  switch (detectPlatform()) {
     case PlatformType.Darwin: {
       path =
         "/Users/*/Library/Application Support/LibreOffice/*/user/registrymodifications.xcu";
       break;
     }
     case PlatformType.Windows: {
-      let drive = getEnvValue("SystemDrive");
-      if (drive === "") {
-        drive = "C:";
-      }
+      const drive = getSystemDrive();
       path =
         `${drive}:\\Users\\*\\AppData\\Roaming\\LibreOffice\\*\\user\\registrymodifications.xcu`;
       break;
@@ -43,25 +41,23 @@ export function recentFiles(
     path = alt_path;
   }
 
-  const paths = glob(path);
-  if (paths instanceof FileError) {
-    return new ApplicationError(
-      "LIBREOFFICE",
-      `failed to glob paths: ${paths}`,
-    );
+  const accessor = new Accessor();
+  const matches = accessor.globfs(path, protocol);
+  if (matches instanceof FileError) {
+    return new ApplicationError('LIBREOFFICE', `failed to glob for ${path}: ${matches}`);
   }
 
   const entries: RecentFilesLibreOffice[] = [];
   // Loop through registrymodifications.xcu path for all users
-  for (const path of paths) {
-    if (!path.is_file) {
+  for (const value of matches) {
+    if (value.meta.kind !== EntryKind.File) {
       continue;
     }
 
     // Read XML into JSON. registrymodifications.xcu is an XML file
-    const xml_result = readXml(path.full_path);
+    const xml_result = readXml(value.handle as FileHandle);
     if (xml_result instanceof EncodingError) {
-      console.error(`Could not parse xml at ${path}: ${xml_result}`);
+      console.error(`Could not parse xml at ${value.meta.display_path}: ${xml_result}`);
       continue;
     }
 
@@ -88,7 +84,7 @@ export function recentFiles(
         password: "",
         readonly: false,
         thumbnail: "",
-        evidence: path.full_path,
+        evidence: value.meta.display_path,
         message: `Recent file opened by LibreOffice '${entry.node[ "@oor:name" ]}'`,
         timestamp_desc: "N/A",
         artifact: "LibreOffice Recent Files",
@@ -139,7 +135,7 @@ export function recentFiles(
  */
 export function testRecentFiles(): void {
   const test = "../../test_data/libreoffice/registrymodifications.xcu";
-  const result = recentFiles(PlatformType.Linux, test);
+  const result = recentFiles(AccessorProtocol.Host, test);
   if (result instanceof ApplicationError) {
     throw result;
   }

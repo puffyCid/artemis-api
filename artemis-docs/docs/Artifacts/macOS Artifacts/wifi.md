@@ -26,11 +26,13 @@ import {
   wifiNetworks,
 } from "./artemis-api/mod";
 
-async function main() {
+function main() {
   const results = wifiNetworks();
 
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

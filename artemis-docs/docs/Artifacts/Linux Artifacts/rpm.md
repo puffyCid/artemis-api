@@ -35,21 +35,8 @@ import { LinuxError } from "./artemis-api/src/linux/errors";
 import { getRpmInfo } from "./artemis-api/src/linux/rpm";
 
 function main() {
-  let offset = 0;
-  const limit = 100;
-
-  while (true) {
-    const status = getRpmInfo(offset, limit);
-    if (status instanceof LinuxError) {
-      break;
-    }
-    if (status.length < limit) {
-      break;
-    }
-
-    offset += limit;
-    console.log(JSON.stringify(status));
-  }
+  const status = getRpmInfo();
+  console.log(JSON.stringify(status));
 }
 
 main();

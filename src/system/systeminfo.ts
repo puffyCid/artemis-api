@@ -55,6 +55,7 @@ export enum PlatformType {
   Darwin,
   Windows,
   Linux,
+  Unknown,
 }
 
 /**
@@ -65,4 +66,24 @@ export function platform(): string {
   // @ts-expect-error: Custom Artemis function
   const data: string = js_platform();
   return data;
+}
+
+/**
+ * Function to detect platform. This just calls `platform()` and maps results to 
+ * `PlatformType`
+ * 
+ * **Only** Windows, macOS, and Linux platforms are supported!
+ * @returns `PlatformType`
+ */
+export function detectPlatform(): PlatformType {
+  const plat = platform().toLowerCase();
+  if (plat.includes("linux")) {
+    return PlatformType.Linux;
+  }
+
+  switch (plat) {
+    case "windows": return PlatformType.Windows;
+    case "darwin": return PlatformType.Darwin;
+    default: return PlatformType.Unknown;
+  }
 }

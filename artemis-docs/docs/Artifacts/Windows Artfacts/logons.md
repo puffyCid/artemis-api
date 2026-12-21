@@ -23,10 +23,9 @@ import {
 } from "./artemis-api/mod";
 
 function main() {
-  const path = "path to Security.evtx";
-  const results = logons(path);
+  const results = logons();
 
-  console.log(results);
+  console.log(JSON.stringify(results));
 }
 
 main();

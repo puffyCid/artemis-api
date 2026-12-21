@@ -21,7 +21,6 @@ You have to use the artemis [api](../../API/overview.md) in order to reassemble 
 import { assembleScriptblocks } from "./artemis-api/mod";
 
 function main() {
-    // Can provide optional alt path to Microsoft-Windows-PowerShell%4Operational.evtx
     const data = assembleScriptblocks();
     console.log(JSON.stringify(data));
 }

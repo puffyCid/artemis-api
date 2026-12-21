@@ -31,15 +31,10 @@ You have to use the artemis [api](../../API/overview.md) in order to collect Any
 import { AnyDesk, PlatformType } from "../artemis-api/mod";
 
 function main() {
-    console.log('Running AnyDesk tests....');
-    const results = new AnyDesk(PlatformType.Linux, "./test_data/anydesk");
-    const used_alt_dir = true;
-    const hits = results.traceFiles(used_alt_dir);
-    if (hits.length !== 2872) {
-        throw `Got ${hits.length} rows. Expected 2872`;
-    }
+    const results = new AnyDesk();
+    const hits = results.traceFiles();
     
-    console.log('All AnyDesk tests passed! 🥳💃🕺');
+    console.log(hits);
 }
 
 main();

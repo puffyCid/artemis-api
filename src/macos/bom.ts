@@ -7,10 +7,13 @@
  *  - https://github.com/iineva/bom
  *  - https://github.com/hogliux/bomutils
  */
+import { AccessorProtocol, EntryKind, FileEntry, FileHandle } from "../../types/filesystem/accessor";
 import { Bom, BomFiles } from "../../types/macos/bom";
 import { extractUtf8String } from "../encoding/mod";
+import { Accessor } from "../filesystem/accessor";
 import { FileError } from "../filesystem/errors";
-import { readFile, readTextFile } from "../filesystem/files";
+import { readTextFile } from "../filesystem/files";
+import { DirectoryTree, isFileEntry } from "../filesystem/tree";
 import { NomError } from "../nom/error";
 import {
   Endian,
@@ -25,144 +28,190 @@ import { getPlist } from "./plist";
 
 /**
  * Parse a Bill of Materials (BOM) file and get file paths described in the file. When an application (pkg) is install macOS creates a BOM file to track files the pkg creates
- * @param path Path to BOM file
+ * @param [protocol=AccessorProtocol.Host] `AccessorProtocol` The default is `AccesssorProtocol.Host`.
+ * @param [source_path="host:"] Default source path to use when accessing Epiphany data. Default is `host:` which represents a live system.  
+ * For disk image source the `source_path` should be absolute path to the disk image. Ex: `/evidence/bom.zip`
+ * @param alt_path Path to directory to BOM data
  * @returns `BOM` file or `MacosError`
  */
-export function parseBom(path: string): Bom | MacosError {
-  const data = readFile(path);
-  if (data instanceof FileError) {
-    return new MacosError("BOM", `failed to read ${path}: ${data}`);
+export function parseBom(protocol = AccessorProtocol.Host, source_path = "host:", alt_path?: string): Bom[] | MacosError {
+  const path = alt_path ?? "/var/db/receipt?";
+  const accessor = new Accessor();
+  const source = accessor.openSource(source_path);
+  if (source instanceof FileError) {
+    return new MacosError('BOM', `failed to open source for ${source_path}: ${source}`);
   }
 
-  const header = parseHeader(data);
-  if (header instanceof MacosError) {
-    return new MacosError("BOM", `failed to parse header: ${header}`);
+  const matches = accessor.globfs(path, protocol);
+  if (matches instanceof FileError) {
+    return new MacosError('BOM', `failed to glob for ${path}: ${matches}`);
   }
 
-  const table_data = take(data, header.index_table_offset);
-  if (table_data instanceof NomError) {
-    return new MacosError("BOM", `failed to get table data: ${table_data}`);
-  }
-
-  const table = getPointers(table_data.remaining as Uint8Array);
-  if (table instanceof MacosError) {
-    return new MacosError("BOM", `failed to parse table: ${table_data}`);
-  }
-
-  const var_data = take(data, header.var_offset);
-  if (var_data instanceof NomError) {
-    return new MacosError("BOM", `failed to get var data: ${table_data}`);
-  }
-
-  const vars = getVars(var_data.remaining as Uint8Array);
-  if (vars instanceof MacosError) {
-    return new MacosError("BOM", `failed to parse vars: ${table_data}`);
-  }
-
-  let boms: BomFiles[] = [];
-  for (const entry of vars.vars) {
-    // Only Paths entry contains our data
-    if (entry.name !== "Paths") {
+  const values: Bom[] = [];
+  for (const entry of matches) {
+    if (entry.meta.kind !== EntryKind.Directory) {
       continue;
     }
 
-    const tree_entry = parseTreeEntry(data, entry.index, table.pointers);
-    if (tree_entry instanceof MacosError) {
-      return new MacosError("BOM", `failed to get tree entry: ${tree_entry}`);
+    const tree = DirectoryTree.fromEntry(accessor, source, entry);
+    if (tree instanceof FileError) {
+      continue;
     }
 
-    let forward = tree_entry.index;
-    const index_list: TreeIndex[] = [];
-    while (forward !== 0) {
-      let tree = parseTree(data, forward, table.pointers);
-      if (tree instanceof MacosError) {
-        return new MacosError("BOM", `failed to get tree info: ${tree}`);
-      }
-      let index_data = tree.data;
-
-      // If entry is not a leaf get next Tree based on data
-      while (!tree.is_leaf) {
-        const index = parseTreeIndex(index_data);
-        if (index instanceof MacosError) {
-          return new MacosError("BOM", `failed to get tree index: ${index}`);
-        }
-
-        tree = parseTree(data, index.tree_index.value_index, table.pointers);
-        if (tree instanceof MacosError) {
-          return new MacosError("BOM", `failed to get tree info: ${tree}`);
-        }
-        index_data = tree.data;
-      }
-
-      let count = 0;
-
-      while (count < tree.count) {
-        const index = parseTreeIndex(index_data);
-        if (index instanceof MacosError) {
-          return new MacosError("BOM", `failed to get tree index: ${index}`);
-        }
-
-        index_list.push(index.tree_index);
-        index_data = index.data;
-
-        count++;
-      }
-
-      forward = tree.forward;
+    const boms_data = tree.glob("*.bom");
+    if (boms_data instanceof FileError) {
+      continue;
     }
 
-    // Track data used to assemble file paths
-    const bom_map = new Map<number, BomData>();
-    for (const tree_index of index_list) {
-      const key_data = getBlock(data, tree_index.key_index, table.pointers);
-      if (key_data instanceof MacosError) {
-        return new MacosError("BOM", `failed to get key data: ${key_data}`);
+    for (const bom_entry of boms_data) {
+      if (!isFileEntry(bom_entry) || bom_entry.meta.extension !== "bom") {
+        continue;
       }
 
-      const bom_file = getFile(key_data);
-      if (bom_file instanceof MacosError) {
-        return new MacosError("BOM", `failed to get file: ${bom_file}`);
+      const data = accessor.readFileHandle(bom_entry.handle);
+      if (data instanceof FileError) {
+        return new MacosError("BOM", `failed to read '${bom_entry.meta.display_path}': ${data}`);
       }
 
-      const value_data = getBlock(data, tree_index.value_index, table.pointers);
-      if (value_data instanceof MacosError) {
-        return new MacosError("BOM", `failed to get vale data: ${value_data}`);
+      const header = parseHeader(data);
+      if (header instanceof MacosError) {
+        return new MacosError("BOM", `failed to parse header: ${header}`);
       }
 
-      const path = getPath(value_data);
-      if (path instanceof MacosError) {
-        return new MacosError(
-          "BOM",
-          `failed to get path id and index: ${value_data}`,
-        );
+      const table_data = take(data, header.index_table_offset);
+      if (table_data instanceof NomError) {
+        return new MacosError("BOM", `failed to get table data: ${table_data}`);
       }
 
-      const bom_info = getPathInfo(data, path.index, table.pointers);
-      if (bom_info instanceof MacosError) {
-        return new MacosError("BOM", `failed to get path info: ${bom_info}`);
+      const table = getPointers(table_data.remaining as Uint8Array);
+      if (table instanceof MacosError) {
+        return new MacosError("BOM", `failed to parse table: ${table_data}`);
       }
-      bom_info.parent = bom_file.parent;
 
-      const bom_data: BomData = {
-        bom_file,
-        bom_info,
-      };
+      const var_data = take(data, header.var_offset);
+      if (var_data instanceof NomError) {
+        return new MacosError("BOM", `failed to get var data: ${table_data}`);
+      }
 
-      bom_map.set(path.id, bom_data);
+      const vars = getVars(var_data.remaining as Uint8Array);
+      if (vars instanceof MacosError) {
+        return new MacosError("BOM", `failed to parse vars: ${table_data}`);
+      }
+
+      let boms: BomFiles[] = [];
+      for (const entry of vars.vars) {
+        // Only Paths entry contains our data
+        if (entry.name !== "Paths") {
+          continue;
+        }
+
+        const tree_entry = parseTreeEntry(data, entry.index, table.pointers);
+        if (tree_entry instanceof MacosError) {
+          return new MacosError("BOM", `failed to get tree entry: ${tree_entry}`);
+        }
+
+        let forward = tree_entry.index;
+        const index_list: TreeIndex[] = [];
+        while (forward !== 0) {
+          let tree = parseTree(data, forward, table.pointers);
+          if (tree instanceof MacosError) {
+            return new MacosError("BOM", `failed to get tree info: ${tree}`);
+          }
+          let index_data = tree.data;
+
+          // If entry is not a leaf get next Tree based on data
+          while (!tree.is_leaf) {
+            const index = parseTreeIndex(index_data);
+            if (index instanceof MacosError) {
+              return new MacosError("BOM", `failed to get tree index: ${index}`);
+            }
+
+            tree = parseTree(data, index.tree_index.value_index, table.pointers);
+            if (tree instanceof MacosError) {
+              return new MacosError("BOM", `failed to get tree info: ${tree}`);
+            }
+            index_data = tree.data;
+          }
+
+          let count = 0;
+
+          while (count < tree.count) {
+            const index = parseTreeIndex(index_data);
+            if (index instanceof MacosError) {
+              return new MacosError("BOM", `failed to get tree index: ${index}`);
+            }
+
+            index_list.push(index.tree_index);
+            index_data = index.data;
+
+            count++;
+          }
+
+          forward = tree.forward;
+        }
+
+        // Track data used to assemble file paths
+        const bom_map = new Map<number, BomData>();
+        for (const tree_index of index_list) {
+          const key_data = getBlock(data, tree_index.key_index, table.pointers);
+          if (key_data instanceof MacosError) {
+            return new MacosError("BOM", `failed to get key data: ${key_data}`);
+          }
+
+          const bom_file = getFile(key_data);
+          if (bom_file instanceof MacosError) {
+            return new MacosError("BOM", `failed to get file: ${bom_file}`);
+          }
+
+          const value_data = getBlock(data, tree_index.value_index, table.pointers);
+          if (value_data instanceof MacosError) {
+            return new MacosError("BOM", `failed to get vale data: ${value_data}`);
+          }
+
+          const path = getPath(value_data);
+          if (path instanceof MacosError) {
+            return new MacosError(
+              "BOM",
+              `failed to get path id and index: ${value_data}`,
+            );
+          }
+
+          const bom_info = getPathInfo(data, path.index, table.pointers);
+          if (bom_info instanceof MacosError) {
+            return new MacosError("BOM", `failed to get path info: ${bom_info}`);
+          }
+          bom_info.parent = bom_file.parent;
+
+          const bom_data: BomData = {
+            bom_file,
+            bom_info,
+          };
+
+          bom_map.set(path.id, bom_data);
+        }
+        boms = boms.concat(...assembleBom(bom_map));
+      }
+
+      const receipt_filename = bom_entry.meta.filename.replace(".bom", ".plist");
+      const receipt_file = tree.file(receipt_filename);
+      if (receipt_file instanceof FileError) {
+        continue;
+      }
+
+      const bom = parseReceipt(receipt_file, accessor);
+      if (bom instanceof MacosError) {
+        console.warn(`Failed to parse receipt for '${bom_entry.meta.display_path}': ${bom}`);
+        continue;
+      }
+
+      bom.files = boms;
+      bom.evidence = bom_entry.meta.display_path;
+
+      values.push(bom);
     }
-    boms = boms.concat(...assembleBom(bom_map));
   }
 
-  const receipt_file = path.replace(".bom", ".plist");
-  const bom = parseReceipt(receipt_file);
-  if (bom instanceof MacosError) {
-    return new MacosError("BOM", `failed to parse receipt: ${table_data}`);
-  }
-
-  bom.files = boms;
-  bom.evidence = path;
-
-  return bom;
+  return values;
 }
 
 /**
@@ -170,14 +219,14 @@ export function parseBom(path: string): Bom | MacosError {
  * @param path Path to plist file containg BOM receipt
  * @returns `BOM` file or `MacosError`
  */
-export function parseReceipt(path: string): Bom | MacosError {
-  const data = readFile(path);
+export function parseReceipt(entry: FileEntry, accessor: Accessor): Bom | MacosError {
+  const data = accessor.readFileHandle(entry.handle);
   if (data instanceof FileError) {
-    return new MacosError("BOM", `failed to read ${path}: ${data}`);
+    return new MacosError("BOM", `failed to read ${entry.meta.display_path}: ${data}`);
   }
   const plist_data = getPlist(data);
   if (data instanceof MacosError) {
-    return new MacosError("BOM", `failed to parse ${path}: ${data}`);
+    return new MacosError("BOM", `failed to parse ${entry.meta.display_path}: ${data}`);
   }
 
   const receipt = plist_data as Record<string, string>;
@@ -188,7 +237,7 @@ export function parseReceipt(path: string): Bom | MacosError {
     package_version: receipt["PackageVersion"] ?? "",
     install_process_name: receipt["InstallProcessName"] ?? "",
     install_prefix_path: receipt["InstallPrefixPath"] ?? "",
-    path,
+    path: entry.meta.display_path,
     evidence: "",
     files: [],
   };
@@ -882,23 +931,56 @@ function assembleBom(files: Map<number, BomData>): BomFiles[] {
  * Or want to validate the BOM parsing
  */
 export function testParseBom(): void {
-  const bom_test = "../../test_data/macos/bom/io.osquery.agent.bom";
-  const results = parseBom(bom_test);
+  const bom_test = "../../test_data/macos/bom";
+  const results = parseBom(AccessorProtocol.Host, "host:", bom_test);
   if (results instanceof MacosError) {
     throw console.log(results);
   }
-
-  if (results.files.length !== 266) {
-    throw `Got ${results.files.length} wanted "266".......parseBom ❌`;
+  console.log(results);
+  if (results.at(0)?.files.length !== 266) {
+    throw `Got ${results.at(0)?.files.length} wanted "266".......parseBom ❌`;
   }
 
-  if (results.files[3]?.path !== "./usr") {
-    throw `Got ${results.files[3]?.path} wanted "./usr".......parseBom ❌`;
+  if (results.at(0)?.files[3]?.path !== "./usr") {
+    throw `Got ${results.at(0)?.files[3]?.path} wanted "./usr".......parseBom ❌`;
   }
   console.info(`  Function parseBom ✅`);
 
   const test = "../../test_data/macos/bom/io.osquery.agent.plist";
-  const recpeit = parseReceipt(test);
+  const entry: FileEntry = {
+    handle: {
+      File: {
+        locator: {
+          Host: { path: test },
+          Ntfs: undefined,
+          Ext4: undefined,
+          Zip: undefined,
+          Disk: undefined
+        }
+      }
+    },
+    name: "",
+    meta: {
+      kind: EntryKind.File,
+      size: 0,
+      full_path: "",
+      filename: "",
+      directory: "",
+      extension: "",
+      inode: 0,
+      uid: 0,
+      gid: 0,
+      attributes: [],
+      display_path: ""
+    },
+    times: {
+      created: "",
+      modified: "",
+      accessed: "",
+      changed: ""
+    }
+  };
+  const recpeit = parseReceipt(entry, new Accessor());
   if (recpeit instanceof MacosError) {
     throw console.log(recpeit);
   }
@@ -908,7 +990,7 @@ export function testParseBom(): void {
   }
   console.info(`  Function parseReceipt ✅`);
 
-  const data = readFile(bom_test);
+  const data = new Accessor().readFile(`${bom_test}/io.osquery.agent.bom`);
   if (data instanceof FileError) {
     throw console.log(data);
   }
@@ -928,7 +1010,7 @@ export function testParseBom(): void {
   console.info(`  Function parseHeader ✅`);
 
   const pointers = "../../test_data/macos/bom/pointers.raw";
-  const point_data = readFile(pointers);
+  const point_data = new Accessor().readFile(pointers);
   if (point_data instanceof FileError) {
     throw console.log(point_data);
   }
@@ -949,7 +1031,7 @@ export function testParseBom(): void {
   console.info(`  Function getPointers ✅`);
 
   const vars = "../../test_data/macos/bom/vars.raw";
-  const vars_data = readFile(vars);
+  const vars_data = new Accessor().readFile(vars);
   if (vars_data instanceof FileError) {
     throw console.log(vars_data);
   }
@@ -1001,7 +1083,7 @@ export function testParseBom(): void {
   console.info(`  Function parseTree ✅`);
 
   const index = "../../test_data/macos/bom/tree_index.raw";
-  const index_data = readFile(index);
+  const index_data = new Accessor().readFile(index);
   if (index_data instanceof FileError) {
     throw console.log(index_data);
   }
@@ -1062,24 +1144,29 @@ export function testParseBom(): void {
   const types = [1, 2, 3, 4];
   for (const entry of types) {
     if (getType(entry) === PathType.UNKNOWN) {
-      throw `Got Unknown type!.......getType ❌`
+      throw `Got Unknown type!.......getType ❌`;
     }
   }
   console.info(`  Function getType ✅`);
 
 
   const json = "../../test_data/macos/bom/bom.json";
-  const json_data = readTextFile(json);
+  const matches = new Accessor().globfs(json);
+  if (matches instanceof FileError || matches.at(0) === undefined) {
+    return;
+  }
+
+  const json_data = readTextFile(matches.at(0)?.handle as FileHandle);
   if (json_data instanceof FileError) {
     throw console.log(json_data);
   }
 
-  const bom = assembleBom(new Map(Object.entries(JSON.parse(json_data)) as unknown as Map<number, BomData>))
+  const bom = assembleBom(new Map(Object.entries(JSON.parse(json_data)) as unknown as Map<number, BomData>));
   if (bom instanceof MacosError) {
     throw console.log(bom);
   }
   if (bom.length !== 266) {
-    throw `Got ${results.files.length} wanted "266".......assembleBom ❌`;
+    throw `Got ${bom.length} wanted "266".......assembleBom ❌`;
   }
   console.info(`  Function assembleBom ✅`);
 

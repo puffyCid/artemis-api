@@ -1,11 +1,14 @@
+import { testExpectEq } from "../../../tests/error";
 import { BrowserType, ChromiumAutofill, ChromiumBookmarks, ChromiumCache, ChromiumCookies, ChromiumDips, ChromiumDownloads, ChromiumFavicons, ChromiumHistory, ChromiumLocalStorage, ChromiumLogins, ChromiumProfiles, ChromiumSession, ChromiumShortcuts, Extension, Preferences } from "../../../types/applications/chromium";
-import { getEnvValue } from "../../environment/env";
+import { AccessorProtocol, EntryKind, SourceHandle } from "../../../types/filesystem/accessor";
+import { getSystemDrive } from "../../environment/env";
+import { Accessor } from "../../filesystem/accessor";
 import { FileError } from "../../filesystem/errors";
-import { glob, readTextFile } from "../../filesystem/files";
+import { readTextFile } from "../../filesystem/files";
+import { DirectoryTree } from "../../filesystem/tree";
 import { SystemError } from "../../system/error";
 import { Output, OutputManager } from "../../system/output";
-import { PlatformType } from "../../system/systeminfo";
-import { ApplicationError, ErrorName } from "../errors";
+import { detectPlatform, PlatformType } from "../../system/systeminfo";
 import { chromiumCache } from "./cache";
 import { chromiumBookmarks, chromiumExtensions } from "./json";
 import { chromiumLocalStorage } from "./level";
@@ -13,73 +16,93 @@ import { chromiumPreferences } from "./preferences";
 import { chromiumSessions } from "./sessions";
 import { chromiumAutofill, chromiumCookies, chromiumDips, chromiumDownloads, chromiumFavicons, chromiumHistory, chromiumLogins, chromiumShortcuts } from "./sqlite";
 
+const BROWSER_PATH: Record<BrowserType, { windows: string[]; macos: string[]; linux: string[]; }> = {
+    [ BrowserType.CHROME ]: {
+        windows: [ "Users/*/AppData/Local/Google/Chrome/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Google/Chrome" ],
+        linux: [ "home/*/.config/google-chrome", "home/*/.var/app/com.google.Chrome/config/google-chrome" ],
+    },
+    [ BrowserType.EDGE ]: {
+        windows: [ "Users/*/AppData/Local/Microsoft/Edge/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Microsoft Edge" ],
+        linux: [ "home/*/.config/microsoft-edge" ],
+    },
+    [ BrowserType.CHROMIUM ]: {
+        windows: [ "Users/*/AppData/Local/Chromium/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Chromium" ],
+        linux: [ "home/*/.config/chromium", "home/*/snap/chromium/common/chromium", "home/*/.var/app/org.chromium.Chromium/config/chromium" ],
+    },
+    [ BrowserType.BRAVE ]: {
+        windows: [ "Users/*/AppData/Local/BraveSoftware/Brave-Browser/User Data" ],
+        macos: [ "Users/*/Library/Application Support/BraveSoftware/Brave-Browser" ],
+        linux: [ "home/*/.config/BraveSoftware/Brave-Browser", "home/*/.var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser" ],
+    },
+    [ BrowserType.COMET ]: {
+        windows: [ "Users/*/AppData/Local/Perplexity/Comet/User Data" ],
+        macos: [ "Users/*/Library/Application Support/Perplexity/Comet" ],
+        linux: [ "home/*/.config/Perplexity/Comet" ],
+    }
+};
+
 /**
  * Class to extract Chromium browser information.  
  * Since many browsers are based on Chromium we can extend this class and reuse most of the parsers
  */
 export class Chromium {
-    protected paths: ChromiumProfiles[] = [];
-    protected platform: PlatformType;
-    protected unfold: boolean;
-    protected browser: BrowserType;
+    protected readonly profiles: ChromiumProfiles[] = [];
+    protected readonly protocol: AccessorProtocol = AccessorProtocol.Host;
+    protected readonly accessor = new Accessor();
+    protected readonly source: SourceHandle | FileError;
+    private browser: BrowserType = BrowserType.CHROMIUM;
+    protected readonly unfold: boolean;
 
     /**
      * Construct a `Chromium` object that can be used to parse browser data
-     * @param platform OS `PlatformType`
-     * @param unfold Attempt to parse URLs. Default is `false`
-     * @param alt_path Optional alternative path to directory contain Chromium data
+     * @param [unfold=false] Enable Unfold URL parsing
+     * @param [protocol=AccessorProtocol.Host]  `AccessorProtocol` instance to use. Default is `AccessorProtocol.Host`
+     * @param [source_path="host:"] Path to source of the `FireFox` data. Default is `host:` which represents a live system
+     * @param [browser=BrowserType.CHROMIUM] Chromium `BrowserType`
+     * @param alt_path Optional alternative base directory to the `FireFox` data
      * @returns `Chromium` instance class
      */
-    constructor(platform: PlatformType, unfold = false, browser = BrowserType.CHROMIUM, alt_path?: string) {
-        this.platform = platform;
+    constructor (unfold = false, protocol = AccessorProtocol.Host, source_path = "host:", browser = BrowserType.CHROMIUM, alt_path?: string) {
         this.unfold = unfold;
+        this.protocol = protocol;
         this.browser = browser;
+        const patterns = alt_path !== undefined ? [ alt_path ] : this.profilePath();
 
-        let browser_error = new ApplicationError("CHROMIUM", "").name;
-        switch (this.browser) {
-            case BrowserType.CHROME: {
-                browser_error = new ApplicationError("CHROME", "").name;
-                break;
-            }
-            case BrowserType.EDGE: {
-                browser_error = new ApplicationError("EDGE", "").name;
-                break;
-            }
-            case BrowserType.CHROMIUM: {
-                browser_error = new ApplicationError("CHROMIUM", "").name;
-                break;
-            }
-            case BrowserType.COMET: {
-                browser_error = new ApplicationError("COMET", "").name;
-                break;
-            }
-            case BrowserType.BRAVE: {
-                browser_error = new ApplicationError("BRAVE", "").name;
-                break;
-            }
-            default: {
-                break;
-            }
-        }
-
-        if (alt_path === undefined) {
-            const results = this.profiles(platform, browser_error);
-            if (results instanceof ApplicationError) {
-                return;
-            }
-            this.paths = results;
-            return;
-        }
-        const browser_version = this.version(this.platform, alt_path, browser_error);
-        if (browser_version instanceof ApplicationError) {
+        this.source = this.accessor.openSource(source_path, this.protocol);
+        if (this.source instanceof FileError) {
             return;
         }
 
-        this.paths = [{
-            full_path: alt_path,
-            version: browser_version,
-            browser: this.browser,
-        }];
+        for (const pattern of patterns) {
+            const matches = this.accessor.sourceGlobfs(this.source, pattern);
+            if (matches instanceof FileError) {
+                continue;
+            }
+
+            for (const entry of matches) {
+                // We want the base directory for Chromium artifacts
+                if (entry.meta.kind !== EntryKind.Directory) {
+                    continue;
+                }
+
+                const tree = DirectoryTree.fromEntry(this.accessor, this.source, entry);
+                if (tree instanceof FileError) {
+                    continue;
+                }
+
+                const profile: ChromiumProfiles = {
+                    tree,
+                    database: new Map(),
+                    version: this.version(tree),
+                    browser: this.browser,
+                };
+
+                this.profiles.push(profile);
+            }
+        }
     }
 
     /**
@@ -89,24 +112,7 @@ export class Chromium {
      * @returns Array of `ChromiumHistory`
      */
     public history(offset = 0, limit = 100): ChromiumHistory[] {
-        const query = `SELECT 
-                  urls.id AS id, 
-                  urls.url AS url, 
-                  title, 
-                  visit_count, 
-                  typed_count, 
-                  last_visit_time, 
-                  hidden, 
-                  visits.id AS visits_id, 
-                  from_visit, 
-                  transition, 
-                  segment_id, 
-                  visit_duration, 
-                  opener_visit 
-                FROM 
-                  urls 
-                  JOIN visits ON urls.id = visits.url LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumHistory(this.paths, this.platform, this.unfold, query);
+        return chromiumHistory(this.unfold, this.protocol, this.profiles, offset, limit);
     }
 
     /**
@@ -116,40 +122,7 @@ export class Chromium {
      * @returns Array of browser history
      */
     public downloads(offset = 0, limit = 100): ChromiumDownloads[] {
-        const query = `SELECT 
-                      downloads.id AS downloads_id, 
-                      guid, 
-                      current_path, 
-                      target_path, 
-                      start_time, 
-                      received_bytes, 
-                      total_bytes, 
-                      state, 
-                      danger_type, 
-                      interrupt_reason, 
-                      hash, 
-                      end_time, 
-                      opened, 
-                      last_access_time, 
-                      transient, 
-                      referrer, 
-                      site_url, 
-                      tab_url, 
-                      tab_referrer_url, 
-                      http_method, 
-                      by_ext_id, 
-                      by_ext_name, 
-                      etag, 
-                      last_modified, 
-                      mime_type, 
-                      original_mime_type, 
-                      downloads_url_chains.id AS downloads_url_chain_id, 
-                      chain_index, 
-                      url 
-                    FROM 
-                      downloads 
-                      JOIN downloads_url_chains ON downloads_url_chains.id = downloads.id LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumDownloads(this.paths, this.platform, query);
+        return chromiumDownloads(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -159,8 +132,7 @@ export class Chromium {
      * @returns Array of `ChromiumCookies`
      */
     public cookies(offset = 0, limit = 100): ChromiumCookies[] {
-        const query = `SELECT * FROM cookies LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumCookies(this.paths, this.platform, query);
+        return chromiumCookies(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -170,8 +142,7 @@ export class Chromium {
      * @returns Array of `ChromiumAutofill` 
      */
     public autofill(offset = 0, limit = 100): ChromiumAutofill[] {
-        const query = `SELECT name, value, date_created, date_last_used, count, value_lower from autofill LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumAutofill(this.paths, this.platform, query);
+        return chromiumAutofill(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -181,8 +152,7 @@ export class Chromium {
      * @returns Array of `ChromiumFavicons` 
      */
     public favicons(offset = 0, limit = 100): ChromiumFavicons[] {
-        const query = `SELECT url, last_updated, page_url FROM favicons JOIN favicon_bitmaps ON favicons.id = favicon_bitmaps.id JOIN icon_mapping ON icon_mapping.icon_id = favicons.id LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumFavicons(this.paths, this.platform, query);
+        return chromiumFavicons(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -192,8 +162,7 @@ export class Chromium {
      * @returns Array of `ChromiumShortcuts` 
      */
     public shortcuts(offset = 0, limit = 100): ChromiumShortcuts[] {
-        const query = `SELECT id, text, fill_into_edit, url, contents, description, type, keyword, last_access_time FROM omni_box_shortcuts LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumShortcuts(this.paths, this.platform, query);
+        return chromiumShortcuts(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -203,8 +172,7 @@ export class Chromium {
      * @returns Array of `ChromiumLogins` 
      */
     public logins(offset = 0, limit = 100): ChromiumLogins[] {
-        const query = `SELECT * from logins LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumLogins(this.paths, this.platform, query);
+        return chromiumLogins(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -214,8 +182,7 @@ export class Chromium {
      * @returns Array of `ChromiumDips` 
      */
     public dips(offset = 0, limit = 100): ChromiumDips[] {
-        const query = `SELECT * from bounces LIMIT ${limit} OFFSET ${offset}`;
-        return chromiumDips(this.paths, this.platform, query);
+        return chromiumDips(this.protocol, this.profiles, limit, offset);
     }
 
     /**
@@ -223,7 +190,7 @@ export class Chromium {
      * @returns Array of parsed extensions
      */
     public extensions(): Extension[] {
-        return chromiumExtensions(this.paths, this.platform);
+        return chromiumExtensions(this.profiles);
     }
 
     /**
@@ -231,7 +198,7 @@ export class Chromium {
      * @returns Array of `Preferences` for each user
      */
     public preferences(): Preferences[] {
-        return chromiumPreferences(this.paths, this.platform);
+        return chromiumPreferences(this.profiles);
     }
 
     /**
@@ -239,7 +206,7 @@ export class Chromium {
      * @returns Array of `ChromiumBookmarks` for each user
      */
     public bookmarks(): ChromiumBookmarks[] {
-        return chromiumBookmarks(this.paths, this.platform);
+        return chromiumBookmarks(this.profiles);
     }
 
     /**
@@ -247,7 +214,10 @@ export class Chromium {
      * @returns Array of `ChromiumLocalStorage` for each user
      */
     public localStorage(): ChromiumLocalStorage[] {
-        return chromiumLocalStorage(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+        return chromiumLocalStorage(this.profiles, this.accessor, this.source);
     }
 
     /**
@@ -255,11 +225,17 @@ export class Chromium {
      * @returns Array of `ChromiumSession` for each user
      */
     public sessions(): ChromiumSession[] {
-        return chromiumSessions(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+        return chromiumSessions(this.profiles, this.accessor, this.source);
     }
 
     public cache(): ChromiumCache[] {
-        return chromiumCache(this.paths, this.platform);
+        if (this.source instanceof FileError) {
+            return [];
+        }
+        return chromiumCache(this.profiles, this.accessor, this.source);
     }
 
     /**
@@ -277,7 +253,7 @@ export class Chromium {
                 break;
             }
             if (!this.unfold) {
-                entries.forEach(x => delete x["unfold"]);
+                entries.forEach(x => delete x[ "unfold" ]);
             }
             const status = manager.write_artifact(entries, `retrospect_${this.browser}_history`);
             if (status instanceof SystemError) {
@@ -419,126 +395,177 @@ export class Chromium {
         }
     }
 
-    /**
-     * Get base path for all browser data
-     * @param platform OS `PlatformType`
-     * @returns Array of `ChromiumProfiles` or `ApplicationError`
-     */
-    private profiles(platform: PlatformType, browser: ErrorName): ChromiumProfiles[] | ApplicationError {
-        const browser_path = this.browser_path(platform, this.browser, browser);
-        if (browser_path instanceof ApplicationError) {
-            return browser_path;
-        }
-        const browser_paths = glob(browser_path);
-        if (browser_paths instanceof FileError) {
-            return new ApplicationError(
-                `${browser}`,
-                `failed to glob ${platform} paths: ${browser_paths}`,
-            );
+    private profilePath(): string[] {
+        const paths = BROWSER_PATH[ this.browser ];
+
+        if (this.protocol !== AccessorProtocol.Host) {
+            return [ ...paths.windows, ...paths.macos, ...paths.linux ];
         }
 
-        const browser_profiles: ChromiumProfiles[] = [];
-        for (const entry of browser_paths) {
-            if (!entry.is_directory) {
-                continue;
-            }
-            const browser_version = this.version(this.platform, entry.full_path, browser);
-            if (browser_version instanceof ApplicationError) {
-                continue;
-            }
-
-            const profile: ChromiumProfiles = {
-                full_path: entry.full_path,
-                version: browser_version,
-                browser: this.browser,
-            };
-
-            browser_profiles.push(profile);
+        const platform = detectPlatform();
+        if (platform === PlatformType.Windows) {
+            const drive = getSystemDrive();
+            return paths.windows.map((path) => `${drive}\\${path.replaceAll("/", "\\")}`);
         }
-        return browser_profiles;
+
+        if (platform === PlatformType.Darwin) {
+            return paths.macos.map((path) => `/${path}`);
+        }
+
+        if (platform === PlatformType.Linux) {
+            return paths.linux.map((path) => `/${path}`);
+        }
+
+        console.warn(`Unsupported ${platform} platform for ${this.browser}`);
+        return [];
     }
 
     /**
      * Function to determine browser version
-     * @param platform OS `PlatformType`
-     * @param path Path to base browser user profile
-     * @returns Version number  or `ApplicationError`
+     * @param tree `DirectoryTree` object
+     * @returns Version number
      */
-    private version(platform: PlatformType, path: string, browser: ErrorName): string | ApplicationError {
-        let version_path = `${path}/Last Version`;
-        if (platform === PlatformType.Windows) {
-            version_path = `${path}\\Last Version`;
+    private version(tree: DirectoryTree): string {
+        const file = tree.file("Last Version");
+        if (file instanceof FileError) {
+            return "Unknown Version";
         }
+
         // Version is just a single line
-        const text_data = readTextFile(version_path);
+        const text_data = readTextFile(file.handle);
         if (text_data instanceof FileError) {
-            return new ApplicationError(`${browser}`, `could not read ${version_path}: ${text_data}`);
+            return "Unknown Version";
         }
 
         return text_data;
     }
+};
 
-    /**
-     * Function to identify base paths to Chromium based browsers
-     * @param platform OS `PlatformType`
-     * @param browser_type Chromium based `BrowserType`
-     * @param browser_error `BrowserType` ErrorName
-     * @returns Glob to base directory for all users associated with the browser  or `ApplicationError`
-     */
-    private browser_path(platform: PlatformType, browser_type: BrowserType, browser_error: ErrorName): string | ApplicationError {
-        if (platform === PlatformType.Darwin) {
-            if (browser_type === BrowserType.CHROME) {
-                return "/Users/*/Library/Application Support/Google/Chrome";
-            } else if (browser_type === BrowserType.EDGE) {
-                return "/Users/*/Library/Application Support/Microsoft Edge";
-            } else if (browser_type === BrowserType.CHROMIUM) {
-                return "/Users/*/Library/Application Support/Chromium";
-            } else if (browser_type === BrowserType.COMET) {
-                return "/Users/*/Library/Application Support/Perplexity/Comet";
-            } else if (browser_type === BrowserType.BRAVE) {
-                return "/Users/*/Library/Application Support/BraveSoftware/Brave-Browser";
-            }
+/**
+ * Function to test the Chromium parsing
+ * This function should not be called unless you are developing the artemis-api
+ * Or want to validate the Chromium parsing
+ */
+export function testChromium(): void {
+    const epoch = "1970-01-01T00:00:00.000Z";
+    let client = new Chromium(false, AccessorProtocol.Host, "host:", BrowserType.EDGE, "../../test_data/edge");
 
-            return new ApplicationError(`${browser_error}`, `Unsupported macOS browser! ${browser_type}`);
-        }
+    const history = client.history(0, 100);
+    testExpectEq(history.length, 56, "history count");
+    testExpectEq(history.filter((row) => row.datetime === epoch).length, 0, "history epoch rows");
+    testExpectEq(history[ 0 ]?.version, "Unknown Version", "history version (no Last Version file)");
+    testExpectEq(client.history(50, 100).length, 6, "history offset");
 
-        if (platform === PlatformType.Linux) {
-            if (browser_type === BrowserType.CHROME) {
-                return "/home/*/.config/Google/Chrome";
-            } else if (browser_type === BrowserType.EDGE) {
-                return "/home/*/.config/Microsoft Edge";
-            } else if (browser_type === BrowserType.CHROMIUM) {
-                return "/home/*/.config/chromium/";
-            } else if (browser_type === BrowserType.COMET) {
-                return "/home/*/.config/Perplexity/Comet";
-            } else if (browser_type === BrowserType.BRAVE) {
-                return "/home/*/.config/BraveSoftware/Brave-Browser";
-            }
+    const post = history.find((row) => row.url === "https://www.washingtonpost.com/latest-headlines/");
+    testExpectEq(post?.title, "Latest From The Post - The Washington Post", "history title");
+    testExpectEq(post?.visits_id, 22, "history visits_id");
+    testExpectEq(post?.visit_count, 4, "history visit_count");
+    testExpectEq(post?.visit_duration, 454561, "history visit_duration");
+    testExpectEq(post?.datetime, "2025-11-02T22:34:38.545Z", "history datetime");
+    testExpectEq(post?.evidence.startsWith("host:"), true, "history evidence");
+    testExpectEq(post?.evidence.endsWith("v141/History"), true, "history evidence file");
+    console.info("  Function history ✅");
 
-            return new ApplicationError(`${browser_error}`, `Unsupported Linux browser! ${browser_type}`);
-        }
+    const downloads = client.downloads(0, 100);
+    testExpectEq(downloads.length, 6, "downloads count");
+    const osquery = downloads.find((row) => row.url === "https://pkg.osquery.io/darwin/osquery-5.19.0.pkg");
+    testExpectEq(osquery?.id, 2, "downloads id");
+    testExpectEq(osquery?.downloads_url_chain_id, 2, "downloads chain id");
+    testExpectEq(osquery?.chain_index, 0, "downloads chain index");
+    testExpectEq(osquery?.target_path, "/Users/android/Downloads/osquery-5.19.0.pkg", "downloads path");
+    testExpectEq(osquery?.total_bytes, 25507645, "downloads size");
+    testExpectEq(osquery?.datetime, "2025-11-02T22:37:46.277Z", "downloads datetime");
+    const redirect = downloads.find((row) => row.id === 2 && row.chain_index === 1);
+    testExpectEq(redirect?.url, "https://pkg.osquerypackages.com/darwin/osquery-5.19.0.pkg", "downloads redirect url");
+    console.info("  Function downloads ✅");
 
-        if (platform === PlatformType.Windows) {
-            let drive = getEnvValue("SystemDrive");
-            if (drive === "") {
-                drive = "C:";
-            }
-            if (browser_type === BrowserType.CHROME) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Google\\Chrome\\User Data`;
-            } else if (browser_type === BrowserType.EDGE) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Microsoft\\Edge\\User Data`;
-            } else if (browser_type === BrowserType.CHROMIUM) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Chromium\\User Data`;
-            } else if (browser_type === BrowserType.COMET) {
-                return `${drive}\\Users\\*\\AppData\\Local\\Perplexity\\Comet\\User Data`;
-            } else if (browser_type === BrowserType.BRAVE) {
-                return `${drive}\\Users\\*\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data`;
-            }
+    const cookies = client.cookies(0, 500);
+    testExpectEq(cookies.length, 251, "cookies count");
+    testExpectEq(cookies.filter((row) => row.expires === epoch).length, 0, "cookies epoch expiry");
+    const ruby = cookies.find((row) => row.name === "__rubyUX");
+    testExpectEq(ruby?.host_key, "ntp.msn.com", "cookie host");
+    testExpectEq(ruby?.path, "/edge", "cookie path");
+    testExpectEq(ruby?.creation, "2025-10-15T04:41:15.168Z", "cookie creation");
+    testExpectEq(ruby?.expires, "2025-12-14T04:41:15.000Z", "cookie expiry");
+    testExpectEq(ruby?.datetime, "2025-12-14T04:41:15.000Z", "cookie datetime");
+    testExpectEq(ruby?.is_secure, false, "cookie secure");
+    testExpectEq(ruby?.is_httponly, false, "cookie httponly");
+    testExpectEq(ruby?.samesite, -1, "cookie samesite");
+    console.info("  Function cookies ✅");
 
-            return new ApplicationError(`${browser_error}`, `Unsupported Windows browser! ${browser_type}`);
-        }
+    const favicons = client.favicons(0, 5000);
+    testExpectEq(favicons.length, 1345, "favicons count");
+    testExpectEq(favicons.filter((row) => row.datetime === epoch).length, 0, "favicons epoch rows");
+    testExpectEq(client.favicons(0, 100).length, 100, "favicons limit");
+    testExpectEq(client.favicons(1300, 100).length, 45, "favicons offset");
+    const cyber = favicons.find((row) => row.page_url === "https://github.com/gchq/CyberChef");
+    testExpectEq(cyber?.url, "https://github.githubassets.com/favicons/favicon.svg", "favicon url");
+    testExpectEq(cyber?.datetime, "2025-11-04T00:59:37.040Z", "favicon datetime");
+    console.info("  Function favicons ✅");
 
-        return new ApplicationError(`${browser_error}`, `Unsupported ${platform} browser! ${browser_type}`);
+    const shortcuts = client.shortcuts(0, 200);
+    testExpectEq(shortcuts.length, 98, "shortcuts count");
+    const sharp = shortcuts.find((row) => row.text === "sharphound github");
+    testExpectEq(sharp?.shortcut_type, "Search History", "shortcut type");
+    testExpectEq(sharp?.datetime, "2025-09-26T23:16:28.785Z", "shortcut datetime");
+    testExpectEq(sharp?.url.startsWith("https://www.bing.com/search?q=sharphound+github"), true, "shortcut url");
+    console.info("  Function shortcuts ✅");
 
-    }
+    const dips = client.dips(0, 100);
+    testExpectEq(dips.length, 33, "dips count");
+    testExpectEq(dips.filter((row) => row.datetime === epoch).length, 0, "dips epoch rows");
+    const lib = dips.find((row) => row.site === "lib.rs");
+    testExpectEq(lib?.datetime, "2025-10-09T00:12:18.584Z", "dips datetime");
+    testExpectEq(lib?.first_user_interaction, "2025-10-09T00:12:18.584Z", "dips first interaction");
+    testExpectEq(lib?.last_user_interaction, "2025-10-09T00:15:45.200Z", "dips last interaction");
+    testExpectEq(lib?.first_site_storage, epoch, "dips missing site storage");
+    testExpectEq(lib?.last_web_authn_assertion, epoch, "dips null webauthn");
+    console.info("  Function dips ✅");
+
+    testExpectEq(client.logins(0, 100).length, 0, "logins count");
+    testExpectEq(client.autofill(0, 100).length, 0, "autofill count");
+    console.info("  Function logins and autofill ✅");
+
+    const bookmarks = client.bookmarks();
+    testExpectEq(bookmarks.length, 1, "bookmarks count");
+    testExpectEq(bookmarks[ 0 ]?.name, "Download the DuckDuckGo Browser for Mac", "bookmark name");
+    testExpectEq(bookmarks[ 0 ]?.bookmark_type, "Bookmark Bar", "bookmark type");
+    testExpectEq(bookmarks[ 0 ]?.date_added, "2025-11-02T22:47:41.328Z", "bookmark added");
+    testExpectEq(bookmarks[ 0 ]?.url, "https://duckduckgo.com/mac?origin=funnel_home_bing__hero", "bookmark url");
+
+    const extensions = client.extensions();
+    testExpectEq(extensions.length, 3, "extensions count");
+    const ublock = extensions.find((row) => row.name === "uBlock Origin");
+    testExpectEq(ublock?.extension_version, "2025.1015.67.0", "extension version");
+    testExpectEq(extensions.some((row) => row.name === "__MSG_extName__"), true, "unlocalized extension name");
+    console.info("  Function bookmarks and extensions ✅");
+
+    const prefs = client.preferences();
+    testExpectEq(prefs.length, 36, "preferences count");
+    const github = prefs.find((row) => row.url === "https://github.com:443,*");
+    testExpectEq(github?.name, "Profile 2", "preferences profile");
+    testExpectEq(github?.created_version, "140.0.3485.81", "preferences created version");
+    testExpectEq(github?.preferences_created, "2025-10-15T04:41:14.435Z", "preferences created");
+    testExpectEq(github?.exception_category, "App Banner", "preferences category");
+    testExpectEq(github?.datetime, "2025-11-02T22:37:57.577Z", "preferences datetime");
+    console.info("  Function preferences ✅");
+
+    const sessions = client.sessions();
+    testExpectEq(sessions.length, 115, "sessions count");
+    const tab = sessions.find((row) => row.url.includes("nuclear-testing-trump-energy-secretary") && row.evidence.endsWith("Session_13406596486318013"));
+    testExpectEq(tab?.title, "Trump energy secretary says no nuclear blast tests for now - The Washington Post", "session title");
+    testExpectEq(tab?.datetime, "2025-11-02T22:35:31.940Z", "session datetime");
+
+    const storage = client.localStorage();
+    testExpectEq(storage.length, 587, "local storage count");
+    testExpectEq(storage.some((row) => row.origin === "_https://www.cnn.com"), true, "local storage origin");
+    testExpectEq(storage.some((row) => row.origin === "_https://www.bing.com" && row.key === "eventLogQueue_Online"), true, "local storage key");
+    console.info("  Function sessions and local storage ✅");
+
+    client = new Chromium(false, AccessorProtocol.Host, "host:", BrowserType.BRAVE, "../../test_data/brave");
+    const cache = client.cache();
+    testExpectEq(cache.length, 335, "cache count");
+    testExpectEq(cache.filter((row) => row.datetime === epoch).length, 0, "cache epoch rows");
+    testExpectEq(cache.some((row) => row.message === "URL cache 'https://cdn.search.brave.com/serp/v3/_app/immutable/chunks/BEuplZ1t.js'"), true, "cache url");
+    console.info("  Function cache ✅");
 }

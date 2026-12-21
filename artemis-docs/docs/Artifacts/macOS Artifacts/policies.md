@@ -24,11 +24,13 @@ import {
   passwordPolicy,
 } from "./artemis-api/mod";
 
-async function main() {
+function main() {
   const results = passwordPolicy();
 
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

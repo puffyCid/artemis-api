@@ -1,3 +1,5 @@
+import { Sqlite } from "../../src/applications/sqlite";
+import { DirectoryTree } from "../../src/filesystem/tree";
 import { Url } from "../http/unfold";
 
 /**
@@ -60,24 +62,12 @@ export interface FirefoxHistory {
 export interface FirefoxDownloads {
   /**ID for SQLITE row */
   id: number;
-  /**ID to history entry */
-  place_id: number;
-  /**ID to anno_attribute entry */
-  anno_attribute_id: number;
-  /**Content value */
-  content: string;
-  /**Flags value */
-  flags: number;
-  /**Expiration value */
-  expiration: number;
   /**Download type value */
   download_type: number;
   /**Date added */
   date_added: string;
   /**Last modified */
   last_modified: string;
-  /**Downloaded file name */
-  name: string;
   /**SQLITE row id */
   moz_places_id: number;
   /**Page URL */
@@ -106,6 +96,11 @@ export interface FirefoxDownloads {
   description: string;
   /**Preview image URL value */
   preview_image_url: string;
+  size: number;
+  state: number;
+  end_time: string;
+  destination: string;
+  deleted: boolean;
   evidence: string;
   version: string;
   message: string;
@@ -152,7 +147,8 @@ export interface FirefoxFavicons {
 }
 
 export interface FirefoxProfiles {
-  full_path: string;
+  tree: DirectoryTree;
+  database: Map<string, Sqlite | null>;
   version: string;
 }
 
@@ -209,7 +205,6 @@ export interface FirefoxFormHistory {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   search_term: string;
   last_used: string;
@@ -227,7 +222,6 @@ export interface FirefoxBookmark {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   added: string;
   last_modified: string;
@@ -250,7 +244,7 @@ export interface FirefoxBookmarkRaw {
   root: string;
   iconUri: string | undefined;
   uri: string | undefined;
-  children: FirefoxBookmarkRaw[] | undefined
+  children: FirefoxBookmarkRaw[] | undefined;
 }
 
 export interface FirefoxSession {
@@ -260,7 +254,6 @@ export interface FirefoxSession {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   last_accessed: string;
   url: string;
@@ -289,7 +282,7 @@ export interface FirefoxSessionRaw {
         url: string;
         title: string;
         ID: number;
-      }[]
+      }[];
     }[],
     _closedTabs: {
       state: {
@@ -307,7 +300,7 @@ export interface FirefoxSessionRaw {
   session: {
     lastUpdate: bigint;
     startTime: bigint;
-  }
+  };
 }
 
 export interface FirefoxPermissions {
@@ -317,7 +310,6 @@ export interface FirefoxPermissions {
   datetime: string;
   message: string;
   version: string;
-  path: string;
   evidence: string;
   url: string;
   type: string;

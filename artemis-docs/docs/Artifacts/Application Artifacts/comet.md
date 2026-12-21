@@ -36,10 +36,9 @@ Since Comet is based on Chromium, many of the Comet artifacts will be identical 
 
 ```typescript
 import { Comet } from "./artemis-api/mod";
-import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new Comet(PlatformType.Darwin);
+    const client = new Comet();
     console.log(JSON.stringify(client.cookies()));
 }
 

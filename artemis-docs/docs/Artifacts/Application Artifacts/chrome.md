@@ -38,10 +38,9 @@ Since Chrome is based on Chromium, many of the Chrome artifacts will be identica
 
 ```typescript
 import { Chrome } from "./artemis-api/mod";
-import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new Chrome(PlatformType.Darwin);
+    const client = new Chrome();
     console.log(JSON.stringify(client.cookies()));
 }
 

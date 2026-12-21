@@ -23,10 +23,11 @@ data.
 import { parseBom } from "./artemis-api/mod";
 
 function main() {
-  const path = "path to bom file";
-  const results = parseBom(path);
+  const results = parseBom();
   console.log(results);
 }
+
+main();
 ```
 
 ## Output Structure

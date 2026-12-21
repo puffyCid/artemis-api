@@ -11,10 +11,12 @@ Then you may import them into your TypeScript code.
 
 For example:
 ```typescript
-import { vscodeRecentFiles, PlatformType } from "./artemis-api/mod";
+import { Vscode } from "./artemis-api/mod";
 
 function main() {
-  const results = vscodeRecentFiles(PlatformType.Linux);
+  const client = new Vscode();
+  const results = client.extentsions();
+
   return results;
 }
 
@@ -29,12 +31,12 @@ Chrome and Edge parsers can also be created and are derived from the Chromium cl
 
 Sample TypeScript code:
 ```typescript
-import { Chromium, Edge, PlatformType } from "./artemis-api/mod";
+import { Chromium, Edge } from "./artemis-api/mod";
 
 function main() {
   const enable_unfold = true;
-  const client = new Chromium(PlatformType.Linux, enable_unfold);
-  const edge = new Edge(PlatformType.Windows);
+  const client = new Chromium();
+  const edge = new Edge();
 
   const start = 0;
   const limit = 300;
@@ -158,7 +160,7 @@ import { Chrome, Edge, Format, Output, OutputType, PlatformType } from "./artemi
 function main() {
   // Unfurls URLs. Based on [Unfurl](https://github.com/obsidianforensics/unfurl)
   const enable_unfold = true;
-  const client = new Edge(PlatformType.Windows, enable_unfold);
+  const client = new Edge();
   const out: Output = {
     name: "browsers",
     directory: "./tmp",
@@ -172,7 +174,7 @@ function main() {
   // All artifacts will be parsed and timelined to JSONL
   client.retrospect(out);
 
-  const chrome_client = new Chrome(PlatformType.Windows, enable_unfold);
+  const chrome_client = new Chrome();
   // All artifacts will be parsed and timelined to JSONL
   chrome_client.retrospect(out);
 }
@@ -186,11 +188,10 @@ A basic TypeScript class to extract data from the FireFox browser. You may optio
 
 Sample TypeScript code:
 ```typescript
-import { FireFox, PlatformType } from "./artemis-api/mod";
+import { FireFox } from "./artemis-api/mod";
 
 function main() {
-  const enable_unfold = true;
-  const fox = new FireFox(PlatformType.Linux, enable_unfold);
+  const fox = new FireFox();
 
   const start = 0;
   const limit = 300;
@@ -297,13 +298,12 @@ import { NextcloudClient } from "./artemis-api/mod";
 import { PlatformType } from "./artemis-api/src/system/systeminfo";
 
 function main() {
-    const client = new NextcloudClient(PlatformType.Linux);
+    const client = new NextcloudClient();
 
     console.log(JSON.stringify(client.activityLogs()));
 }
 
 main();
-
 ```
 
 #### config() -> NextcloudClientConfig[]
@@ -338,7 +338,26 @@ Return a list of files opened by LibreOffice for all users.
 | -------- | ------------ | -------------------- |
 | platform | PlatformType | OS platform to parse |
 
-### fileHistory(platform, include_content, alt_glob) -> FileHistory[] | ApplicationError
+
+### VSCode Class
+
+A basic TypeScript class to extract data from the VSCode editors. 
+
+Sample TypeScript code:
+```typescript
+import { Vscode } from "./artemis-api/mod";
+import { PlatformType } from "./artemis-api/src/system/systeminfo";
+
+function main() {
+    const client = new Vscode();
+
+    console.log(JSON.stringify(client.extensions()));
+}
+
+main();
+```
+
+#### fileHistory(platform, include_content, alt_glob) -> FileHistory[] | ApplicationError
 
 Parse the local file history for VSCode. Returns list of history entries. Also
 supports VSCodium. 
@@ -356,24 +375,30 @@ If you include the file content the output will be very large.
 | include_content | boolean      | Include content of the history files. Default is false |
 | alt_glob        | string       | optional alternative glob path to entries.json         |
 
-### getExtensions(platform, path) -> Extensions[] | ApplicationError
+#### extensions(path) -> Extensions[] | ApplicationError
 
 Get installed VSCode or VSCodium extensions. Can also provide an optional
 alternative path to the extensions.json file. Otherwise will use default paths.
 
 | Param    | Type         | Description                              |
 | -------- | ------------ | ---------------------------------------- |
-| platform | PlatformType | OS platform to parse                     |
 | path     | string       | Optional path to an extensions.json file |
 
-### vscodeRecentFiles(platform, path) -> RecentFiles[] | ApplicationError
+#### recent(path) -> RecentFiles[] | ApplicationError
 
 Get recent files and folders opened by VScode.
 
 | Param    | Type         | Description                             |
 | -------- | ------------ | --------------------------------------- |
-| platform | PlatformType | OS platform to parse                    |
 | path     | string       | Optional path to a storage.json file    |
+
+#### history(path) -> RecentFiles[] | ApplicationError
+
+Get history of files opened by VScode.
+
+| Param    | Type         | Description                             |
+| -------- | ------------ | --------------------------------------- |
+| path     | string       | Optional path to a entries.json file    |
 
 ### querySqlite(path, query) -> Record&lt;string, unknown&gt;[] | ApplicationError
 
@@ -385,31 +410,7 @@ read-only mode. In addition, this function will bypass locked SQLITE databases.
 | path  | string | Path to the sqlite db                  |
 | query | string | Query to execute against the sqlite db |
 
-
-### extractDefenderRules(platform, alt_file, limit) -> DefinitionRule[] | ApplicationError
-
-An experimental function to attempt to extract Windows Defender Signatures.
-Defender can contain thousands/millions? of signatures so this function can
-potentially run for a long time.
-
-By default it will only extract 30 signatures. You can extract all signatures by
-setting the limit to 0.
-
-By default it will attempt to extract all Defender signatures at:
-
-- %SYSTEMDRIVE%\\ProgramData\\Microsoft\\Windows Defender\\Definition
-  Updates\\\{\*\\\*.vdm
-- /Library/Application Support/Microsoft/Defender/definitions.noindex/\*/\*.vdm
-
-You may also provide an optional alternative path to the vmd file
-
-| Param    | Type         | Description                                            |
-| -------- | ------------ | ------------------------------------------------------ |
-| platform | PlatformType | OS platform to extract rules from                      |
-| alt_dir  | string       | Alternative directory containing the UAL log databases |
-| limit    | number       | Number of rules to return. Default is 30               |
-
-### officeMruFiles(platform, alt_file) -> OfficeRecentFilesMacos[] | OfficeRecentFilesWindows[] | ApplicationError
+### officeMruFiles(alt_file) -> OfficeRecentFilesMacos[] | OfficeRecentFilesWindows[] | ApplicationError
 
 Extract Microsoft Office MRU entries. Supports both macOS and Windows. By
 default will parse MRU entries for all users.\
@@ -418,7 +419,6 @@ file.
 
 | Param    | Type         | Description                                               |
 | -------- | ------------ | --------------------------------------------------------- |
-| platform | PlatformType | OS platform to parse. Supports Windows and macOS (Darwin) |
 | alt_file | string       | Optional path to a MRU plist or NTUSER.DAT                |
 
 ### OneDrive Class
@@ -440,7 +440,7 @@ Sample TypeScript code:
 import { Format, OneDrive, Output, OutputType, PlatformType } from "./artemis-api/mod";
 
 function main() {
-  const results = new OneDrive(PlatformType.Windows);
+  const results = new OneDrive();
   const output: Output = {
     name: "local",
     directory: "tmp",
@@ -461,53 +461,23 @@ main();
 
 Returns an array of all file path atifacts associated with OneDrive users
 
-#### oneDriveKeys(files, output, metadata_runtime) -> KeyInfo[] 
+#### keys() -> KeyInfo[] 
 
 Returns an array of keys used by OneDrive. By default this function will find the keys for all users. You may provide a specific subset of files or users instead of all users.
 
-You may also provide an optional Output object to output results to a file instead of returning an array of KeyInfo.
-
-| Param            | Type          | Description                                                                                                                                       |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| files            | string[]      | Parse only key files from the provided array                                                                                                      |
-| output           | Output        | Output object to output all results to a file instead of return an array                                                                          |
-| metadata_runtime | boolean       | Specify if artemis should append runtime metadata when outputting to a file based on the Output object. Default is no metadata will be appended |
-
-#### oneDriveAccounts(files, output, metadata_runtime) -> OneDriveAccount[] 
+#### accounts() -> OneDriveAccount[] 
 
 Returns an array of OneDrive account information. By default this function will find the accounts for all users. You may provide a specific subset of files or users instead of all users.
 
-You may also provide an optional Output object to output results to a file instead of returning an array of OneDriveAccount.
-
-| Param            | Type          | Description                                                                                                                                       |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| files            | string[]      | Parse only account files from the provided array                                                                                                 |
-| output           | Output        | Output object to output all results to a file instead of return an array                                                                          |
-| metadata_runtime | boolean       | Specify if artemis should append runtime metadata when outputting to a file based on the Output object. Default is no metadata will be appended |
-
-#### oneDriveLogs(files, output, metadata_runtime) -> OneDriveLog[] 
+#### logs() -> OneDriveLog[] 
 
 Returns an array of OneDrive log information. By default this function will find the logs for all users. You may provide a specific subset of files or users instead of all users.
 
-You may also provide an optional Output object to output results to a file instead of returning an array of OneDriveLog.
-
-| Param            | Type          | Description                                                                                                                                       |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| files            | string[]      | Parse only log files from the provided array                                                                                                      |
-| output           | Output        | Output object to output all results to a file instead of return an array                                                                          |
-| metadata_runtime | boolean       | Specify if artemis should append runtime metadata when outputting to a file based on the Output object. Default is no metadata will be appended |
-
-#### oneDriveSyncDatabase(files, output, metadata_runtime) -> OneDriveSyncEngineRecord[] 
+#### syncDatabase() -> OneDriveSyncEngineRecord[] 
 
 Returns an array of OneDrive Sync database information. By default this function will find the databases for all users. You may provide a specific subset of files or users instead of all users.
 
 You may also provide an optional Output object to output results to a file instead of returning an array of OneDriveSyncEngineRecord.
-
-| Param            | Type          | Description                                                                                                                                       |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| files            | string[]      | Parse only database files from the provided array                                                                                                 |
-| output           | Output        | Output object to output all results to a file instead of return an array                                                                          |
-| metadata_runtime | boolean       | Specify if artemis should append runtime metadata when outputting to a file based on the Output object. Default is no metadata will be appended |
 
 #### retrospect(output) 
 
@@ -560,7 +530,7 @@ import { AnyDesk, PlatformType } from "../artemis-api/mod";
 
 function main() {
     console.log('Running AnyDesk tests....');
-    const results = new AnyDesk(PlatformType.Linux);
+    const results = new AnyDesk();
     const hits = results.traceFiles();
     console.log(JSON.stringify(hits[0]));
 }
@@ -568,21 +538,13 @@ function main() {
 main();
 ```
 
-#### traceFiles(is_alt) -> TraceEntry[]
+#### traceFiles() -> TraceEntry[]
 
 Log entries from trace log files.
 
-| Param    | Type         | Description                                                                                         |
-| -------- | ------------ | --------------------------------------------------------------------------------------------------- |
-| is_alt   | boolean      | Optional. Set to true if you provided an alternative directory when initializing the AnyDesk class  |
-
-#### configs(is_alt) -> Config[]
+#### configs() -> Config[]
 
 AnyDesk config information.
-
-| Param    | Type         | Description                                                                                         |
-| -------- | ------------ | --------------------------------------------------------------------------------------------------- |
-| is_alt   | boolean      | Optional. Set to true if you provided an alternative directory when initializing the AnyDesk class  |
 
 ### Syncthing Class
 
@@ -594,7 +556,7 @@ import { PlatformType, Syncthing } from "./artemis-api/mod";
 
 
 function main() {
-  const client = new Syncthing(PlatformType.Linux);
+  const client = new Syncthing();
   const results = client.logs();
   console.log(JSON.stringify(results));
 }

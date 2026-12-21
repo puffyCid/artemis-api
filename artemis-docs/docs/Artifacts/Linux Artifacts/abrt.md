@@ -18,8 +18,8 @@ You have to use the artemis [api](../../API/overview.md) in order to collect abr
 ```typescript
 import { extractAbrt } from "./artemis-api/mod";
 
-async function main() {
-    const results = await extractAbrt();
+function main() {
+    const results = extractAbrt();
     console.log(JSON.stringify(results));
 
     return results;

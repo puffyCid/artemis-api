@@ -4,14 +4,7 @@ sidebar_position: 2
 
 # Installation
 
-Windows, macOS, and Linux binaries may be downloaded from
-[GitHub Releases](https://github.com/puffyCid/artemis/releases)
-
-Grab the latest **stable** release
-[here](https://github.com/puffyCid/artemis/releases)
-
-**Nightly** releases can be downloaded
-[here](https://github.com/puffyCid/artemis/releases/tag/nightly)
+Artemis stable and nightly binaries may be obtained from the [Downloads](/downloads) page.
 
 :::info
 
@@ -26,7 +19,7 @@ Nightly and Stable versions go through the same tests and release process.
 :::
 
 ## Packages
-You may also install **stable** release packages on your system.  
+Multiple installation packages are available for **stable** releases.  
 Currently supported distribution packages are:
 - RPM and DEB for Linux distros
 - PKG for macOS
